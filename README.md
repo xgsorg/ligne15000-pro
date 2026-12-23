@@ -201,3 +201,72 @@ Prix équilibrés, **taxes incluses partout (CAD et USD)** :
   contenu de ce fichier **dans le même déploiement** que les nouveaux
   `content.enc` + `videos.enc.part1..5`, sinon vidéos/téléchargements/
   tokens casseront. Les anciens liens Release/membre ne fonctionneront plus.
+
+## Ajouts 2026-12-23 (3e vague) — eBooks premium + cours en ligne
+
+Prix équilibrés, **taxes incluses partout (CAD et USD)**, paiement Interac
+`ligne15000@outlook.com`, livraison seulement après le bouton **Release docs**
+dans le courriel de King, seulement les produits achetés, rien stocké / aucune IP.
+
+### eBooks premium (EPUB + PDF, liens séparés par format/langue)
+
+Chaque eBook : 10 chapitres (~4 000–5 100 mots), checklists, exemples,
+avis « information générale seulement, aucune garantie ». Sources et
+générateur : `../digital-pro-content/ebooks/` (`content.py`,
+`build_ebooks.py`, manuscrits dans `manuscripts/`, EPUB3 avec mimetype
+stocké en premier, PDF premium avec couverture/table des matières).
+Fichiers dans `content.enc` sous `ebooks/*.epub|pdf` (20 fichiers, aucun
+placeholder accepté par `scripts/build-content.js` : validation `%PDF` /
+`PK`+mimetype EPUB). Téléchargement : `/download?token=&item=<id>&file=fr-epub|fr-pdf|en-epub|en-pdf`
+(14 jours; page membre Premium/USA Premium aussi).
+
+| id | Produit | Prix |
+|---|---|---|
+| `ebook-pro-entreprise` | Entreprise : comptabilité, impôts et taxes (FR/EN) | 59,99 $ CAD |
+| `ebook-pro-marketing` | Vendre en ligne : marketing digital et argent (FR/EN) | 49,99 $ CAD |
+| `ebook-pro-immobilier` | Immobilier pro : locatif, flip, financement (FR/EN) | 59,99 $ CAD |
+| `ebook-pro-investir` | Investir : REER, CELI et bourse (FR/EN) — ajouté avec le cours investir | 49,99 $ CAD |
+| `bundle-ebooks-pro` | Les **4** eBooks PRO (valeur 219,96 $) | **169,99 $ CAD** |
+| `ebook-usa-tax-business` | USA Tax & Business Playbook (EN) | 59,99 $ US |
+| `ebook-usa-make-money` | USA Make Money Online: Digital Business (EN) | 49,99 $ US |
+| `bundle-ebooks-usa` | Les 2 eBooks USA (valeur 109,98 $) | 89,99 $ US |
+
+Inclusions : `bundle-pro` inclut les 4 eBooks CAD; `bundle-usa-pro` inclut
+les 2 eBooks USA; abonnement **Premium** (30 jours, Sign in) inclut les
+eBooks CAD; **USA Premium** inclut les eBooks USA. Essentiel/PRO : aucun eBook.
+
+### Cours en ligne (leçons vidéo seulement : 4 vidéos FR/EN, lecteur 365 jours)
+
+Vidéos narrées (diapositives commentées, voix Piper FR/EN, sous-titres
+brûlés + piste mov_text, aucun présentateur/avatar humain), ~5–7 min par
+module, dérivées des chapitres de l’eBook correspondant
+(`../digital-pro-content/videos/build_courses.py` + `content_courses.py`).
+Lecteur : `/cours-marketing`, `/cours-immobilier`, `/cours-investir`
+(token 365 jours, bascule FR/EN, **vidéos seulement — aucun eBook inclus**;
+les eBooks sont des produits séparés, section eBooks ci-dessus);
+vidéos : `/video/<marketing|immobilier|investir>-module-1..4-<fr|en>.mp4`
+(Range 206, token du cours seulement).
+
+| id | Cours | Prix |
+|---|---|---|
+| `cours-marketing` | Vendre en ligne & marketing digital (vidéos seulement) | 179,99 $ CAD |
+| `cours-immobilier` | Immobilier pro : locatif & flip (vidéos seulement) | 199,99 $ CAD |
+| `cours-investir` | Investir & argent : REER/CELI/bourse (vidéos seulement) | 179,99 $ CAD |
+| `bundle-cours-pro` | Les 3 cours (valeur 559,97 $) | 449,99 $ CAD |
+
+Inclusions : **Premium** et `bundle-pro` incluent les 3 cours vidéo ET les
+eBooks, comme droits séparés (un cours acheté seul = vidéos seulement);
+Essentiel/PRO : aucun cours. Santé attendue après rebuild vidéo :
+`videos_count:40` (12 formation CA + 4 USA + 24 cours), `content_placeholder:false`.
+
+- ⚠️ **Nouveau `PRO_SECRET` (2026-12-23, 3e vague)** : le secret local avait
+  été supprimé, donc `content.enc` ET `videos.enc.part1..N` (split
+  automatique en parties < 20 Mo) sont re-chiffrés avec le nouveau
+  `.pro-secret.local` (chmod 600, gitignoré, jamais reporté). **Ordre de
+  déploiement (parent)** : 1) remplacer `PRO_SECRET` sur Railway par le
+  contenu de `.pro-secret.local`; 2) déployer **dans le même déploiement**
+  le code + `content.enc` + **toutes** les parties `videos.enc.part1..N`
+  (supprimer toute ancienne partie surnuméraire du repo); 3) supprimer le
+  secret local après déploiement confirmé. Sinon vidéos/téléchargements/
+  tokens casseront. **Les anciens liens Release/membre/cours émis avant ce
+  changement ne fonctionneront plus.**

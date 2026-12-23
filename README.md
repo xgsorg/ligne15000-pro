@@ -128,3 +128,33 @@ node scripts/build-content.js   # construit content.enc (placeholders si contenu
 node scripts/build-videos.js    # encode 854x480 + construit videos.enc (--skip-encode pour re-chiffrer seulement)
 node server.js                  # http://localhost:3000
 ```
+
+## USA Premium (USD, ajouté 2026-12-23)
+
+Section 🇺🇸 USA Premium sur la page d'accueil, produits en **USD** (une seule
+devise par commande, panier CAD+USD rejeté côté client et serveur) :
+6 guides PDF premium anglais réutilisés de REMBOURSÉ (W-2 49,99 $,
+1099 69,99 $, Deductions & Credits 59,99 $, Small Business & LLC 79,99 $,
+IRS Audit & Notices 99,99 $, Audit Protection 129,99 $; bundle des 6 :
+299,99 $), **calculateur USA** 49,99 $/30 jours (`/calculateur-usa`,
+estimation fédérale 2025 USD : W-2, 1099/SE tax, locatif, crédits,
+état approx. — pas de déclaration, pas certifié IRS, vérifier irs.gov),
+4 templates **Excel USA** avec formules réelles (self-employed/Schedule C
+59,99 $, rental/Schedule E 59,99 $, budget 44,99 $, quarterly estimates
+44,99 $; pack 149,99 $), abonnements USA 29,99 $/59,99 $/99,99 $ par mois
+(page membre Sign in 30 jours : Essentiel = calculateur USA + 6 guides,
+PRO = + Excel USA, Premium = + formation) et tout-en-un USA 399,99 $
+(calculateur USA 1 an + 6 guides + 4 Excel USA).
+Paiement USD : équivalent CAD par Interac (un acheteur USA sans compte
+canadien doit écrire avant de payer — Stripe/PayPal restent à brancher
+après vérification d'identité de King).
+Les PDF/Excel USA vivent dans `content.enc` (clés `usa/*.pdf`,
+`excel-usa/*.xlsx`) ; `scripts/build-content.js` les prend de
+`../produits-digitaux/pdf/usa-*.pdf` et `../digital-pro-content/excel-usa/`.
+⚠️ **Nouveau `PRO_SECRET` (2026-12-23)** : l'ancien secret local avait été
+supprimé, donc `content.enc` ET `videos.enc.part1..4` ont été re-chiffrés
+avec le nouveau secret (`.pro-secret.local`). Au déploiement, remplacer
+`PRO_SECRET` sur Railway par le contenu de ce fichier **dans le même
+déploiement** que les nouveaux `content.enc` + `videos.enc.part1..4`,
+sinon vidéos/téléchargements/tokens casseront. Les anciens liens
+Release/membre émis avant ce changement ne fonctionneront plus.

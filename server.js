@@ -1,6 +1,6 @@
 'use strict';
 /**
- * TEMPRO — outils fiscaux numériques (Québec / fédéral)
+ * TEMPRO — outils fiscaux numériques (Québec / fédéral + USA premium USD)
  * Plain Node.js http server, zero external dependencies.
  *
  * Order model: email-only. NO database, NO order storage, NO IP logging.
@@ -68,12 +68,39 @@ const PRODUCTS = {
   'abo-pro': { id: 'abo-pro', name: 'Abonnement PRO (calculateur + lettres + Excel) — 1 mois', nameEn: 'PRO Subscription (calculator + letters + Excel) — 1 month', priceCents: 5999, kind: 'abonnement', tier: 'pro', recurring: 'mois' },
   'abo-premium': { id: 'abo-premium', name: 'Abonnement Premium (tout + formation) — 1 mois', nameEn: 'Premium Subscription (everything + training) — 1 month', priceCents: 9999, kind: 'abonnement', tier: 'premium', recurring: 'mois' },
   'bundle-pro': { id: 'bundle-pro', name: 'Tout-en-un PRO (calculateur 1 an + Excel + formation + lettres)', nameEn: 'PRO All-in-One (calculator 1 year + Excel + training + letters)', priceCents: 49999, kind: 'bundle' },
+  // --- USA premium (English, prices in USD, one currency per order) ---
+  'usa-guide-w2': { id: 'usa-guide-w2', name: 'USA Guide — Maximize Your U.S. Refund: W-2 Edition (PDF)', nameEn: 'USA Guide — Maximize Your U.S. Refund: W-2 Edition (PDF)', priceCents: 4999, kind: 'guide-usa', currency: 'USD' },
+  'usa-guide-1099': { id: 'usa-guide-1099', name: 'USA Guide — 1099 & Self-Employed Taxes (PDF)', nameEn: 'USA Guide — 1099 & Self-Employed Taxes (PDF)', priceCents: 6999, kind: 'guide-usa', currency: 'USD' },
+  'usa-guide-deductions': { id: 'usa-guide-deductions', name: 'USA Guide — Deductions & Credits Premium (PDF)', nameEn: 'USA Guide — Deductions & Credits Premium (PDF)', priceCents: 5999, kind: 'guide-usa', currency: 'USD' },
+  'usa-guide-llc': { id: 'usa-guide-llc', name: 'USA Guide — Small Business & LLC Taxes (PDF)', nameEn: 'USA Guide — Small Business & LLC Taxes (PDF)', priceCents: 7999, kind: 'guide-usa', currency: 'USD' },
+  'usa-guide-irs-audit': { id: 'usa-guide-irs-audit', name: 'USA Guide — IRS Audit & Notices (PDF)', nameEn: 'USA Guide — IRS Audit & Notices (PDF)', priceCents: 9999, kind: 'guide-usa', currency: 'USD' },
+  'usa-guide-audit-protection': { id: 'usa-guide-audit-protection', name: 'USA Guide — Audit Protection When Filing (PDF, no guarantee)', nameEn: 'USA Guide — Audit Protection When Filing (PDF, no guarantee)', priceCents: 12999, kind: 'guide-usa', currency: 'USD' },
+  'usa-bundle-guides': { id: 'usa-bundle-guides', name: 'USA Premium Bundle — All 6 U.S. Guides (PDF)', nameEn: 'USA Premium Bundle — All 6 U.S. Guides (PDF)', priceCents: 29999, kind: 'pack-usa', currency: 'USD' },
+  'calculateur-usa': { id: 'calculateur-usa', name: 'USA Refund Calculator PRO (30-day access, USD estimate)', nameEn: 'USA Refund Calculator PRO (30-day access, USD estimate)', priceCents: 4999, kind: 'calculateur-usa', currency: 'USD' },
+  'excel-usa-autonome': { id: 'excel-usa-autonome', name: 'USA Excel Template — Self-Employed / Schedule C', nameEn: 'USA Excel Template — Self-Employed / Schedule C', priceCents: 5999, kind: 'excel-usa', currency: 'USD' },
+  'excel-usa-locatif': { id: 'excel-usa-locatif', name: 'USA Excel Template — Rental Income / Schedule E', nameEn: 'USA Excel Template — Rental Income / Schedule E', priceCents: 5999, kind: 'excel-usa', currency: 'USD' },
+  'excel-usa-budget': { id: 'excel-usa-budget', name: 'USA Excel Template — Budget & Bills Tracker', nameEn: 'USA Excel Template — Budget & Bills Tracker', priceCents: 4499, kind: 'excel-usa', currency: 'USD' },
+  'excel-usa-estimates': { id: 'excel-usa-estimates', name: 'USA Excel Template — Quarterly Estimated Taxes', nameEn: 'USA Excel Template — Quarterly Estimated Taxes', priceCents: 4499, kind: 'excel-usa', currency: 'USD' },
+  'pack-excel-usa': { id: 'pack-excel-usa', name: 'USA Excel Pack — All 4 Templates', nameEn: 'USA Excel Pack — All 4 Templates', priceCents: 14999, kind: 'pack-usa', currency: 'USD' },
+  'abo-usa-essentiel': { id: 'abo-usa-essentiel', name: 'USA Essential Subscription (USA calculator + 6 USA guides) — 1 month', nameEn: 'USA Essential Subscription (USA calculator + 6 USA guides) — 1 month', priceCents: 2999, kind: 'abonnement', tier: 'usa-essentiel', recurring: 'mois', currency: 'USD' },
+  'abo-usa-pro': { id: 'abo-usa-pro', name: 'USA PRO Subscription (USA calculator + guides + USA Excel) — 1 month', nameEn: 'USA PRO Subscription (USA calculator + guides + USA Excel) — 1 month', priceCents: 5999, kind: 'abonnement', tier: 'usa-pro', recurring: 'mois', currency: 'USD' },
+  'abo-usa-premium': { id: 'abo-usa-premium', name: 'USA Premium Subscription (everything USA + training) — 1 month', nameEn: 'USA Premium Subscription (everything USA + training) — 1 month', priceCents: 9999, kind: 'abonnement', tier: 'usa-premium', recurring: 'mois', currency: 'USD' },
+  'bundle-usa-pro': { id: 'bundle-usa-pro', name: 'USA All-in-One PRO (USA calculator 1 year + 6 guides + 4 USA Excel)', nameEn: 'USA All-in-One PRO (USA calculator 1 year + 6 guides + 4 USA Excel)', priceCents: 39999, kind: 'bundle-usa', currency: 'USD' },
 };
+const productCurrency = (prod) => (prod && prod.currency) || 'CAD';
 const EXCEL_IDS = ['excel-autonome', 'excel-locatif', 'excel-budget', 'excel-acomptes'];
 const LETTRES_IDS = ['lettres-arc', 'lettres-rq', 'lettres-employeur', 'lettres-proprio'];
-const TIER_RANK = { essentiel: 1, pro: 2, premium: 3 };
+const USA_GUIDE_IDS = ['usa-guide-w2', 'usa-guide-1099', 'usa-guide-deductions', 'usa-guide-llc', 'usa-guide-irs-audit', 'usa-guide-audit-protection'];
+const EXCEL_USA_IDS = ['excel-usa-autonome', 'excel-usa-locatif', 'excel-usa-budget', 'excel-usa-estimates'];
+const TIER_RANK = { essentiel: 1, pro: 2, premium: 3, 'usa-essentiel': 1, 'usa-pro': 2, 'usa-premium': 3 };
 // Subscription scope per tier (member page, 30 days, manual monthly Interac).
 function tierScope(tier) {
+  if (String(tier).startsWith('usa-')) {
+    const scope = ['calc-usa', ...USA_GUIDE_IDS];
+    if (TIER_RANK[tier] >= 2) scope.push(...EXCEL_USA_IDS);
+    if (TIER_RANK[tier] >= 3) scope.push('cours');
+    return scope;
+  }
   const scope = ['calc', ...LETTRES_IDS];
   if (TIER_RANK[tier] >= 2) scope.push(...EXCEL_IDS);
   if (TIER_RANK[tier] >= 3) scope.push('cours');
@@ -87,12 +114,20 @@ function tierScope(tier) {
  */
 function entitlementsFor(ids) {
   const downloads = new Set();
-  let calcDays = 0, coursDays = 0, tier = null;
+  let calcDays = 0, calcUsaDays = 0, coursDays = 0, tier = null;
   for (const id of ids || []) {
     if (id === 'calculateur') calcDays = Math.max(calcDays, 30);
-    else if (EXCEL_IDS.includes(id) || LETTRES_IDS.includes(id)) downloads.add(id);
+    else if (id === 'calculateur-usa') calcUsaDays = Math.max(calcUsaDays, 30);
+    else if (EXCEL_IDS.includes(id) || LETTRES_IDS.includes(id) ||
+             USA_GUIDE_IDS.includes(id) || EXCEL_USA_IDS.includes(id)) downloads.add(id);
     else if (id === 'pack-excel') EXCEL_IDS.forEach((x) => downloads.add(x));
     else if (id === 'pack-lettres') LETTRES_IDS.forEach((x) => downloads.add(x));
+    else if (id === 'usa-bundle-guides') USA_GUIDE_IDS.forEach((x) => downloads.add(x));
+    else if (id === 'pack-excel-usa') EXCEL_USA_IDS.forEach((x) => downloads.add(x));
+    else if (id === 'bundle-usa-pro') {
+      calcUsaDays = Math.max(calcUsaDays, 365);
+      [...USA_GUIDE_IDS, ...EXCEL_USA_IDS].forEach((x) => downloads.add(x));
+    }
     else if (id === 'formation') coursDays = Math.max(coursDays, 365);
     else if (id === 'bundle-pro') {
       calcDays = Math.max(calcDays, 365);
@@ -103,7 +138,7 @@ function entitlementsFor(ids) {
       if (!tier || TIER_RANK[t] > TIER_RANK[tier]) tier = t;
     }
   }
-  return { downloads: [...downloads], calcDays, coursDays, tier };
+  return { downloads: [...downloads], calcDays, calcUsaDays, coursDays, tier };
 }
 
 // Downloadable item -> file inside content.enc. Canonical names first,
@@ -120,6 +155,18 @@ const ITEM_FILES = {
   'lettres-proprio': { canonical: 'lettres/lettres-proprio.html', dir: 'lettres/', ext: '.html', match: /proprio|proprietaire|locataire|landlord|tenant/ },
 };
 ITEM_FILES['excel-acomptes'].dir = 'excel/';
+Object.assign(ITEM_FILES, {
+  'usa-guide-w2': { canonical: 'usa/usa-maximize-refund-w2.pdf', dir: 'usa/', ext: '.pdf', match: /maximize-refund-w2/ },
+  'usa-guide-1099': { canonical: 'usa/usa-1099-self-employed.pdf', dir: 'usa/', ext: '.pdf', match: /1099-self-employed/ },
+  'usa-guide-deductions': { canonical: 'usa/usa-deductions-credits.pdf', dir: 'usa/', ext: '.pdf', match: /deductions-credits/ },
+  'usa-guide-llc': { canonical: 'usa/usa-small-business-llc.pdf', dir: 'usa/', ext: '.pdf', match: /small-business-llc/ },
+  'usa-guide-irs-audit': { canonical: 'usa/usa-irs-audit-notices.pdf', dir: 'usa/', ext: '.pdf', match: /irs-audit-notices/ },
+  'usa-guide-audit-protection': { canonical: 'usa/usa-audit-protection-filing.pdf', dir: 'usa/', ext: '.pdf', match: /audit-protection-filing/ },
+  'excel-usa-autonome': { canonical: 'excel-usa/template-usa-self-employed.xlsx', dir: 'excel-usa/', ext: '.xlsx', match: /self-employed/ },
+  'excel-usa-locatif': { canonical: 'excel-usa/template-usa-rental.xlsx', dir: 'excel-usa/', ext: '.xlsx', match: /rental/ },
+  'excel-usa-budget': { canonical: 'excel-usa/template-usa-budget.xlsx', dir: 'excel-usa/', ext: '.xlsx', match: /budget/ },
+  'excel-usa-estimates': { canonical: 'excel-usa/template-usa-estimates.xlsx', dir: 'excel-usa/', ext: '.xlsx', match: /estimates/ },
+});
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -149,6 +196,9 @@ function escapeHtml(v) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 function formatCAD(cents) { return (cents / 100).toFixed(2).replace('.', ',') + ' $'; }
+function formatMoneyCents(cents, currency) {
+  return currency === 'USD' ? '$' + (cents / 100).toFixed(2) : formatCAD(cents);
+}
 function formatMoney(n) {
   return Number(n || 0).toLocaleString('fr-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
 }
@@ -394,14 +444,14 @@ function verifyToken(token, type) {
   if (!EMAIL_RE.test(String(payload.e || ''))) return null;
   if (typeof payload.r !== 'string' || !/^PRO-[A-Z0-9]{6}$/.test(payload.r)) return null;
   if (type === 'release') {
-    if (!Array.isArray(payload.i) || !payload.i.length || payload.i.length > 16) return null;
+    if (!Array.isArray(payload.i) || !payload.i.length || payload.i.length > 20) return null;
     if (!payload.i.every((id) => PRODUCTS[id])) return null;
   } else if (type === 'download') {
-    if (!Array.isArray(payload.i) || !payload.i.length || payload.i.length > 8) return null;
+    if (!Array.isArray(payload.i) || !payload.i.length || payload.i.length > 16) return null;
     if (!payload.i.every((id) => ITEM_FILES[id])) return null;
   } else if (type === 'access') {
-    if (!Array.isArray(payload.s) || !payload.s.length || payload.s.length > 12) return null;
-    if (!payload.s.every((x) => x === 'calc' || x === 'cours' || ITEM_FILES[x])) return null;
+    if (!Array.isArray(payload.s) || !payload.s.length || payload.s.length > 16) return null;
+    if (!payload.s.every((x) => x === 'calc' || x === 'calc-usa' || x === 'cours' || ITEM_FILES[x])) return null;
     if (payload.tier !== undefined && !TIER_RANK[payload.tier]) return null;
   }
   return payload;
@@ -587,7 +637,7 @@ function validateOrder(payload) {
   if (!email || !EMAIL_RE.test(email)) return { error: 'Veuillez indiquer une adresse courriel valide.' };
   let rawItems = payload.items;
   if (!rawItems && typeof payload.productId === 'string') rawItems = [{ id: payload.productId, qty: 1 }];
-  if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 16) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 20) {
     return { error: 'Veuillez choisir au moins un produit.' };
   }
   const merged = new Map();
@@ -600,27 +650,40 @@ function validateOrder(payload) {
     merged.set(product.id, (merged.get(product.id) || 0) + qty);
     if (merged.get(product.id) > 5) return { error: 'Quantité invalide (1 à 5 par produit).' };
   }
+  const currencies = new Set([...merged.keys()].map((id) => productCurrency(PRODUCTS[id])));
+  if (currencies.size > 1) {
+    return { error: 'Commande en une seule devise : séparez les produits CAD et les produits USA (USD) en deux commandes. / One currency per order: please place CAD and USA (USD) products in separate orders.' };
+  }
+  const currency = [...currencies][0] || 'CAD';
   const lines = [...merged.entries()].map(([id, qty]) => {
     const p = PRODUCTS[id];
-    return { id, name: p.name, qty, unitPrice: p.priceCents / 100, lineTotal: (p.priceCents * qty) / 100 };
+    return { id, name: p.name, qty, currency, unitPrice: p.priceCents / 100, lineTotal: (p.priceCents * qty) / 100 };
   });
   const totalCents = lines.reduce((sum, l) => sum + PRODUCTS[l.id].priceCents * l.qty, 0);
-  return { name, email, lines, totalCents };
+  return { name, email, lines, totalCents, currency };
 }
 function buildOrderResponse(order) {
   const reference = makeReference();
+  const currency = order.currency || 'CAD';
+  const usd = currency === 'USD';
+  const fmt = (c) => formatMoneyCents(c, currency);
   const total = order.totalCents / 100;
   const interacMessage = reference + ' — ' + order.email;
   const hasAbo = order.lines.some((l) => PRODUCTS[l.id].tier);
+  const payNote = usd
+    ? 'Prices are in USD. Payment is by Interac e-Transfer (Canada) to ' + INTERAC_EMAIL +
+      ': send the CAD equivalent of ' + fmt(order.totalCents) + ' USD and write the reference in the transfer message. ' +
+      'If you cannot send Interac from a Canadian account, write to ' + INTERAC_EMAIL + ' before paying.'
+    : 'Paiement : virement Interac de ' + fmt(order.totalCents) + ' à ' + INTERAC_EMAIL;
   const mailLines = [
     'Bonjour,', '', 'Je passe une commande sur TEMPRO.', '',
     'Référence de commande : ' + reference,
     'Nom : ' + order.name,
     'Courriel de livraison : ' + order.email, '',
     'Produits commandés :',
-    ...order.lines.map((l) => '- ' + l.name + ' x' + l.qty + ' — ' + formatCAD(Math.round(l.lineTotal * 100))),
-    '', 'Total (taxes incluses) : ' + formatCAD(order.totalCents) + ' CAD', '',
-    'Paiement : virement Interac de ' + formatCAD(order.totalCents) + ' à ' + INTERAC_EMAIL,
+    ...order.lines.map((l) => '- ' + l.name + ' x' + l.qty + ' — ' + fmt(Math.round(l.lineTotal * 100)) + ' ' + currency),
+    '', (usd ? 'Total: ' : 'Total (taxes incluses) : ') + fmt(order.totalCents) + ' ' + currency, '',
+    payNote,
     'Message du virement : ' + interacMessage, '',
     'Merci de m’envoyer mes accès/liens par courriel après réception du paiement.',
     ...(hasAbo ? ['Abonnement : je comprends que c’est un paiement Interac manuel chaque mois, sans renouvellement automatique.'] : []),
@@ -633,19 +696,21 @@ function buildOrderResponse(order) {
     'et/ou d’accès envoyés par courriel. Aucune livraison automatique avant réception du paiement.';
   return {
     ok: true, emailed: false, reference, name: order.name, email: order.email,
-    items: order.lines, total, totalFormatted: formatCAD(order.totalCents),
-    currency: 'CAD', taxesIncluded: true,
+    items: order.lines, total, totalFormatted: fmt(order.totalCents),
+    currency, taxesIncluded: !usd,
     payment: {
       method: 'Interac e-Transfer', to: INTERAC_EMAIL, amount: total,
-      amountFormatted: formatCAD(order.totalCents), autodeposit: true, message: interacMessage,
-      instructions: 'Envoyez un virement Interac de ' + formatCAD(order.totalCents) + ' CAD à ' + INTERAC_EMAIL +
-        ' (dépôt automatique activé, aucune question de sécurité). Dans le message du virement, ' +
-        'indiquez obligatoirement : ' + interacMessage,
+      amountFormatted: fmt(order.totalCents), autodeposit: true, message: interacMessage,
+      instructions: usd ? payNote
+        : 'Envoyez un virement Interac de ' + fmt(order.totalCents) + ' CAD à ' + INTERAC_EMAIL +
+          ' (dépôt automatique activé, aucune question de sécurité). Dans le message du virement, ' +
+          'indiquez obligatoirement : ' + interacMessage,
     },
     delivery, mailto,
     nextSteps: [
       '1. Cliquez sur le bouton pour envoyer votre commande par courriel (ou écrivez à ' + INTERAC_EMAIL + ' avec la référence ' + reference + ').',
-      '2. Envoyez le virement Interac de ' + formatCAD(order.totalCents) + ' à ' + INTERAC_EMAIL + ' avec le message : ' + interacMessage,
+      '2. ' + (usd ? payNote + ' Message: ' + interacMessage
+                   : 'Envoyez le virement Interac de ' + fmt(order.totalCents) + ' à ' + INTERAC_EMAIL + ' avec le message : ' + interacMessage),
       '3. Après confirmation du paiement par King, vous recevrez vos liens d’accès/téléchargement par courriel.',
     ],
   };
@@ -672,15 +737,17 @@ function readJsonBody(req, res, onPayload) {
 }
 async function sendOrderEmail(response) {
   const subject = 'Commande ' + response.reference + ' — TEMPRO';
+  const cur = response.currency || 'CAD';
+  const fmt = (c) => formatMoneyCents(c, cur);
   const itemLines = response.items.map(
-    (l) => '- ' + l.name + ' x' + l.qty + ' — ' + formatCAD(Math.round(l.lineTotal * 100)));
+    (l) => '- ' + l.name + ' x' + l.qty + ' — ' + fmt(Math.round(l.lineTotal * 100)) + ' ' + cur);
   let releaseSection = null, releaseLines = [];
   if (releaseConfigured()) {
     // Release link exists ONLY in this owner email — never in the API reply.
     const token = signToken({
       t: 'release', r: response.reference, e: response.email, n: response.name,
       i: response.items.map((l) => l.id),
-      tot: Math.round(response.total * 100), exp: Date.now() + 30 * DAY,
+      tot: Math.round(response.total * 100), cur, exp: Date.now() + 30 * DAY,
     });
     const url = PUBLIC_BASE_URL + '/release?token=' + encodeURIComponent(token);
     releaseLines = ['', 'RELEASE DOCS (après réception du paiement Interac seulement) :', url];
@@ -697,8 +764,8 @@ async function sendOrderEmail(response) {
     'Nom : ' + response.name,
     'Courriel de livraison : ' + response.email, '',
     'Produits commandés :', ...itemLines, '',
-    'Total (taxes incluses) : ' + response.totalFormatted + ' CAD',
-    'Paiement : virement Interac de ' + response.totalFormatted + ' à ' + INTERAC_EMAIL + ' (dépôt automatique)',
+    'Total : ' + response.totalFormatted + ' ' + cur + (cur === 'USD' ? ' (USD — recevoir l’équivalent CAD par Interac)' : ' (taxes incluses)'),
+    'Paiement : virement Interac de ' + response.totalFormatted + ' ' + cur + ' à ' + INTERAC_EMAIL + ' (dépôt automatique)',
     'Message du virement : ' + response.payment.message, '',
     'Après réception du paiement : cliquez Release docs, le client reçoit ses liens par courriel.',
     ...releaseLines,
@@ -706,8 +773,8 @@ async function sendOrderEmail(response) {
   ].join('\n');
   const htmlMessage = buildHtmlEmail(subject, [
     { title: '👤 Client', rows: [['Nom', response.name], ['Courriel de livraison', response.email], ['Référence de commande', response.reference]] },
-    { title: '🧾 Commande', rows: [...response.items.map((l) => [l.name + ' x' + l.qty, formatCAD(Math.round(l.lineTotal * 100))]), ['Total (taxes incluses)', response.totalFormatted + ' CAD', true]] },
-    { title: '💳 Paiement Interac', rows: [['Montant à recevoir', response.totalFormatted + ' CAD', true], ['Envoyé à', INTERAC_EMAIL + ' (dépôt automatique)'], ['Message du virement', response.payment.message]] },
+    { title: '🧾 Commande', rows: [...response.items.map((l) => [l.name + ' x' + l.qty, fmt(Math.round(l.lineTotal * 100)) + ' ' + cur]), ['Total', response.totalFormatted + ' ' + cur + (cur === 'USD' ? ' (équivalent CAD par Interac)' : ' taxes incluses'), true]] },
+    { title: '💳 Paiement Interac', rows: [['Montant à recevoir', response.totalFormatted + ' ' + cur, true], ['Envoyé à', INTERAC_EMAIL + ' (dépôt automatique)'], ['Message du virement', response.payment.message]] },
     { title: '📧 Livraison', rows: [['Après paiement', 'Cliquez Release docs ci-dessous : le client reçoit ses liens par courriel automatiquement.']] },
     ...(releaseSection ? [releaseSection] : []),
   ]);
@@ -806,10 +873,10 @@ function handleReleaseGet(req, res, url) {
   return sendSimplePage(res, simplePage('Release docs',
     '<h1>Release docs — ' + escapeHtml(payload.r) + '</h1>' +
     '<p><strong>Client :</strong> ' + escapeHtml(payload.n || '') + ' (' + escapeHtml(payload.e) + ')<br>' +
-    '<strong>Total commandé :</strong> ' + formatCAD(payload.tot || 0) + ' CAD taxes incluses</p><ul>' + items + '</ul>' +
+    '<strong>Total commandé :</strong> ' + formatMoneyCents(payload.tot || 0, payload.cur || 'CAD') + ' ' + escapeHtml(payload.cur || 'CAD') + ((payload.cur || 'CAD') === 'USD' ? ' (équivalent CAD par Interac)' : ' taxes incluses') + '</p><ul>' + items + '</ul>' +
     (already
       ? '<p class="ok">✅ Déjà libéré : le client a reçu ses liens par courriel.</p>'
-      : '<p class="warn">⚠️ Cliquez seulement si vous avez <strong>reçu le virement Interac</strong> de ' + formatCAD(payload.tot || 0) +
+      : '<p class="warn">⚠️ Cliquez seulement si vous avez <strong>reçu le virement Interac</strong> de ' + formatMoneyCents(payload.tot || 0, payload.cur || 'CAD') + ' ' + escapeHtml(payload.cur || 'CAD') +
         ' avec la référence ' + escapeHtml(payload.r) + '. Le client recevra immédiatement ses liens par courriel.</p>' +
         '<form method="POST" action="/release/confirm"><input type="hidden" name="token" value="' +
         escapeHtml(url.searchParams.get('token')) + '"><button type="submit">✅ Paiement reçu — Release docs</button></form>')));
@@ -835,6 +902,14 @@ function buildClientLinks(payload) {
       label: '🧮 Ouvrir le Calculateur remboursement PRO',
       url: PUBLIC_BASE_URL + '/calculateur?token=' + encodeURIComponent(tok),
       note: 'Accès valide ' + ent.calcDays + ' jours. Estimation seulement, pas une déclaration certifiée ARC.',
+    });
+  }
+  if (ent.calcUsaDays) {
+    const tok = signToken({ t: 'access', ...base, s: ['calc-usa'], exp: Date.now() + ent.calcUsaDays * DAY });
+    links.push({
+      label: '🧮 Open the USA Refund Calculator PRO',
+      url: PUBLIC_BASE_URL + '/calculateur-usa?token=' + encodeURIComponent(tok),
+      note: 'Access valid ' + ent.calcUsaDays + ' days. Estimate only (USD), not tax filing, not IRS-certified. Verify at irs.gov.',
     });
   }
   if (ent.coursDays) {
@@ -914,11 +989,12 @@ function handleDownload(req, res, url) {
       '<h1>Fichier indisponible</h1><p>Écrivez à ' + OWNER_EMAIL + ' avec votre référence de commande.</p>', 503));
   }
   const isXlsx = file.name.toLowerCase().endsWith('.xlsx');
+  const isPdf = file.name.toLowerCase().endsWith('.pdf');
   res.writeHead(200, {
     ...securityHeaders(),
     'Content-Type': isXlsx
       ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-      : 'text/html; charset=utf-8',
+      : isPdf ? 'application/pdf' : 'text/html; charset=utf-8',
     'Content-Length': file.buf.length,
     'Content-Disposition': 'attachment; filename="' + file.name.replace(/"/g, '') + '"',
     'Cache-Control': 'no-store',
@@ -932,13 +1008,14 @@ function handleMember(req, res, url) {
   const t = encodeURIComponent(token);
   const rows = [];
   if (payload.s.includes('calc')) rows.push('<li><a class="btn" href="/calculateur?token=' + t + '">🧮 Calculateur remboursement PRO</a></li>');
-  for (const id of [...EXCEL_IDS, ...LETTRES_IDS]) {
+  if (payload.s.includes('calc-usa')) rows.push('<li><a class="btn" href="/calculateur-usa?token=' + t + '">🧮 USA Refund Calculator PRO (USD)</a></li>');
+  for (const id of [...EXCEL_IDS, ...LETTRES_IDS, ...USA_GUIDE_IDS, ...EXCEL_USA_IDS]) {
     if (payload.s.includes(id)) rows.push('<li><a href="/download?token=' + t + '&item=' + id + '">⬇ ' + escapeHtml(PRODUCTS[id].name) + '</a></li>');
   }
   if (payload.s.includes('cours')) rows.push('<li><a class="btn" href="/cours?token=' + t + '">🎓 Formation impôts complète</a></li>');
   const exp = new Date(payload.exp).toLocaleDateString('fr-CA', { timeZone: 'America/Toronto', dateStyle: 'long' });
   const daysLeft = Math.max(0, Math.ceil((payload.exp - Date.now()) / DAY));
-  const planName = { essentiel: 'Essentiel — calculateur + lettres', pro: 'PRO — calculateur + lettres + Excel', premium: 'Premium — tout + formation' }[payload.tier];
+  const planName = { essentiel: 'Essentiel — calculateur + lettres', pro: 'PRO — calculateur + lettres + Excel', premium: 'Premium — tout + formation', 'usa-essentiel': 'USA Essential — USA calculator + 6 USA guides', 'usa-pro': 'USA PRO — USA calculator + guides + USA Excel', 'usa-premium': 'USA Premium — everything USA + training' }[payload.tier];
   return sendSimplePage(res, simplePage('Dashboard membre',
     '<h1>⭐ Dashboard membre TEMPRO</h1>' +
     '<p>Bonjour ' + escapeHtml(payload.n || '') + ' (' + escapeHtml(payload.e) + ')<br>Commande ' + escapeHtml(payload.r) + '</p>' +
@@ -1181,6 +1258,181 @@ function handleCalcApi(req, res) {
   });
 }
 
+
+// --- USA calculator (estimate only, NOT tax filing, NOT IRS-certified) ----
+// Approximate 2025 federal parameters (verify at irs.gov): standard
+// deduction single $15,750 / MFJ $31,500 / HOH $23,625; brackets below;
+// child tax credit approx $2,200/child (phaseouts not modelled); SE tax
+// 15.3% on 92.35% of net SE income (Social Security wage base approx
+// $176,100, half of SE tax deductible). State tax = user-entered approx %
+// of taxable income. QBI, AMT, NIIT, credits beyond CTC not modelled.
+const USA_TAX = {
+  single: { std: 15750, brackets: [[11925,0.10],[48475,0.12],[103350,0.22],[197300,0.24],[250525,0.32],[626350,0.35],[Infinity,0.37]] },
+  mfj: { std: 31500, brackets: [[23850,0.10],[96950,0.12],[206700,0.22],[394600,0.24],[501050,0.32],[751600,0.35],[Infinity,0.37]] },
+  hoh: { std: 23625, brackets: [[17000,0.10],[64850,0.12],[103350,0.22],[197300,0.24],[250500,0.32],[626350,0.35],[Infinity,0.37]] },
+};
+function formatUSD(n) {
+  return '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function estimateTaxUSA(input) {
+  const status = ['single', 'mfj', 'hoh'].includes(input.filingStatus) ? input.filingStatus : 'single';
+  const cfg = USA_TAX[status];
+  const wages = num(input.wages), selfEmp = num(input.selfEmployed), rental = num(input.rental);
+  const other = num(input.otherIncome), adjustments = num(input.adjustments);
+  const itemized = num(input.itemized), withholding = num(input.withholding);
+  const children = Math.min(20, Math.floor(num(input.children, 20)));
+  const stateRate = Math.min(20, num(input.stateRate, 20)) / 100;
+  const gross = wages + selfEmp + rental + other;
+  const seBase = selfEmp * 0.9235;
+  const ssPart = Math.min(seBase, Math.max(0, 176100 - wages)) * 0.124;
+  const seTax = selfEmp > 0 ? ssPart + seBase * 0.029 : 0;
+  const agi = Math.max(0, gross - adjustments - seTax / 2);
+  const deduction = Math.max(cfg.std, itemized);
+  const taxable = Math.max(0, agi - deduction);
+  let fedTax = bracketTax(taxable, cfg.brackets);
+  const ctc = children * 2200;
+  fedTax = Math.max(0, fedTax - ctc);
+  const stateTax = taxable * stateRate;
+  const totalTax = fedTax + seTax + stateTax;
+  const balance = withholding - totalTax;
+  return {
+    filingStatus: status, children, currency: 'USD',
+    income: { wages, selfEmployed: selfEmp, rental, other, total: gross },
+    adjustments, agi, deduction, deductionType: itemized > cfg.std ? 'itemized' : 'standard',
+    taxableIncome: taxable, federalTax: fedTax, childTaxCredit: ctc,
+    selfEmploymentTax: seTax, stateTax, totalTax,
+    effectiveRate: gross > 0 ? totalTax / gross : 0,
+    marginalRate: marginalRate(taxable, cfg.brackets),
+    withholding, balance,
+    refundEstimate: Math.max(0, balance), amountOwedEstimate: Math.max(0, -balance),
+    notes: [
+      'Approximate 2025 federal estimate only (USD) — not tax filing, not IRS-certified, nothing is sent to the IRS. Verify amounts, thresholds and deadlines at irs.gov and your state revenue site.',
+      'Standard deduction vs itemized: the larger is used. Child tax credit approx $2,200/child; phaseouts, QBI, AMT, NIIT and other credits are not modelled.',
+      'Self-employment tax approx 15.3% on 92.35% of net SE income (Social Security wage base approx $176,100); half is deductible. State tax uses your approx % only.',
+      'General information only, not tax advice. No guarantee of a refund or of no IRS audit/notice.',
+    ],
+  };
+}
+function calcUsaRows(r) {
+  return [
+    ['W-2 wages', formatUSD(r.income.wages)],
+    ['Self-employed / 1099 net income', formatUSD(r.income.selfEmployed)],
+    ['Rental income (net)', formatUSD(r.income.rental)],
+    ['Other income', formatUSD(r.income.other)],
+    ['Total income', formatUSD(r.income.total)],
+    ['Adjustments (IRA/HSA/etc.)', '− ' + formatUSD(r.adjustments)],
+    ['Adjusted gross income (AGI) est.', formatUSD(r.agi)],
+    [(r.deductionType === 'itemized' ? 'Itemized deduction' : 'Standard deduction') + ' (' + r.filingStatus.toUpperCase() + ')', '− ' + formatUSD(r.deduction)],
+    ['Taxable income est.', formatUSD(r.taxableIncome)],
+    ['Federal income tax est. (after child tax credit ' + formatUSD(r.childTaxCredit) + ')', formatUSD(r.federalTax)],
+    ['Self-employment tax est.', formatUSD(r.selfEmploymentTax)],
+    ['State tax est. (your approx %)', formatUSD(r.stateTax)],
+    ['TOTAL TAX ESTIMATE (USD)', formatUSD(r.totalTax), true],
+    ['Effective rate est.', (r.effectiveRate * 100).toFixed(1) + ' %'],
+    ['Marginal federal rate approx', (r.marginalRate * 100).toFixed(0) + ' %'],
+    ['Withholding / payments entered', formatUSD(r.withholding)],
+    [r.balance >= 0 ? 'REFUND ESTIMATE (USD)' : 'AMOUNT OWED ESTIMATE (USD)', formatUSD(Math.abs(r.balance)), true],
+  ];
+}
+function calcUsaFormHtml(token, values, result, emailedNote) {
+  const v = values || {};
+  const field = (name, label, step) =>
+    '<label for="' + name + '">' + label + '</label>' +
+    '<input id="' + name + '" name="' + name + '" type="number" min="0" step="' + (step || '0.01') +
+    '" inputmode="decimal" value="' + escapeHtml(v[name] ?? '') + '">';
+  let report = '';
+  if (result) {
+    report = '<h2>📄 Estimate report (printable)</h2>' +
+      '<p class="muted">Save as PDF: Ctrl+P (or Cmd+P) → “Save as PDF”.</p>' +
+      '<table>' + calcUsaRows(result).map((row) =>
+        '<tr><td>' + escapeHtml(row[0]) + '</td><td>' + escapeHtml(row[1]) + '</td></tr>').join('') + '</table>' +
+      result.notes.map((n) => '<p class="muted">• ' + escapeHtml(n) + '</p>').join('') +
+      (emailedNote ? '<p class="ok">' + escapeHtml(emailedNote) + '</p>' : '');
+  }
+  const sel = (val, label) => '<option value="' + val + '"' + (v.filingStatus === val ? ' selected' : '') + '>' + label + '</option>';
+  return '<h1>🧮 USA Refund Calculator PRO</h1>' +
+    '<p class="warn">Approximate <strong>2025 federal estimate in USD</strong> from the numbers you enter. This is <strong>not</strong> tax filing, ' +
+    'it is <strong>not IRS-certified</strong> and nothing is sent to the IRS. General information only, not tax advice. No refund guarantee. Verify at irs.gov.</p>' +
+    '<form method="POST" action="/calculateur-usa?token=' + escapeHtml(encodeURIComponent(token)) + '">' +
+    '<label for="filingStatus">Filing status</label><select id="filingStatus" name="filingStatus">' +
+    sel('single', 'Single') + sel('mfj', 'Married filing jointly') + sel('hoh', 'Head of household') + '</select>' +
+    field('wages', 'W-2 wages ($)') +
+    field('selfEmployed', 'Self-employed / 1099 net income ($)') +
+    field('rental', 'Rental income, net ($)') +
+    field('otherIncome', 'Other income ($)') +
+    field('adjustments', 'Adjustments: traditional IRA / HSA / student loan interest ($)') +
+    field('itemized', 'Itemized deductions if higher than standard ($) — optional') +
+    field('children', 'Qualifying children (child tax credit)', '1') +
+    field('stateRate', 'Approx state tax rate (% of taxable income) — optional, e.g. 5', '0.1') +
+    field('withholding', 'Federal withholding / payments already made ($) — optional, for refund estimate') +
+    '<label for="reportEmail">Email the report to (optional)</label>' +
+    '<input id="reportEmail" name="reportEmail" type="email" maxlength="254" value="' + escapeHtml(v.reportEmail ?? '') + '">' +
+    '<p style="margin-top:18px"><button type="submit">Calculate my estimate</button></p></form>' + report;
+}
+function calcUsaAccess(token) {
+  const payload = verifyToken(token || '', 'access');
+  return payload && payload.s.includes('calc-usa') ? payload : null;
+}
+async function maybeEmailCalcUsaReport(result, reportEmail) {
+  if (!reportEmail || !EMAIL_RE.test(reportEmail) || !emailjsConfigured()) return false;
+  const subject = 'Your report — USA Refund Calculator PRO (estimate, USD)';
+  const rows = calcUsaRows(result);
+  const message = ['Estimate report — USA Refund Calculator PRO (USD)', '',
+    ...rows.map((r) => r[0] + ' : ' + r[1]), '', ...result.notes].join('\n');
+  await sendEmailJS({
+    name: 'TEMPRO', email: OWNER_EMAIL, replyTo: OWNER_EMAIL, toEmail: reportEmail,
+    subject, message,
+    htmlMessage: buildHtmlEmail(subject, [{ title: '🧮 USA estimate 2025 (USD)', rows }]),
+  });
+  return true;
+}
+function handleCalcUsaGet(req, res, url) {
+  const token = accessToken(req, url);
+  const payload = calcUsaAccess(token);
+  if (!payload) return invalidLinkPage(res, 'du calculateur USA');
+  return sendSimplePage(res, simplePage('USA Refund Calculator PRO',
+    calcUsaFormHtml(token, { reportEmail: payload.e }, null, '')));
+}
+function handleCalcUsaPost(req, res, url) {
+  const token = accessToken(req, url);
+  if (!calcUsaAccess(token)) return invalidLinkPage(res, 'du calculateur USA');
+  let size = 0; const chunks = [];
+  req.on('data', (c) => { size += c.length; if (size <= MAX_BODY_BYTES) chunks.push(c); });
+  req.on('end', async () => {
+    const params = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+    const input = Object.fromEntries(params.entries());
+    if (containsAttack(input, 0)) { recordSuspicious(req, 'attack_pattern'); return invalidLinkPage(res, 'du calculateur USA'); }
+    const result = estimateTaxUSA(input);
+    let note = '';
+    if (input.reportEmail) {
+      try {
+        note = await maybeEmailCalcUsaReport(result, String(input.reportEmail).trim())
+          ? '📧 Report emailed to ' + String(input.reportEmail).trim() + '.'
+          : '📧 Email sending not configured: print the report to PDF (Ctrl+P).';
+      } catch { note = '📧 Email failed: print the report to PDF (Ctrl+P).'; }
+    }
+    return sendSimplePage(res, simplePage('USA Refund Calculator PRO',
+      calcUsaFormHtml(token, input, result, note)));
+  });
+}
+function handleCalcUsaApi(req, res) {
+  return readJsonBody(req, res, async (payload) => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return sendJson(res, 400, { ok: false, error: 'Requête invalide.' });
+    }
+    if (honeypotTripped(payload)) { recordSuspicious(req, 'honeypot'); return sendJson(res, 400, SECURITY_GENERIC); }
+    if (!calcUsaAccess(payload.token)) return sendJson(res, 403, { ok: false, error: 'USA calculator link invalid or expired.' });
+    if (containsAttack(payload, 0)) { recordSuspicious(req, 'attack_pattern'); return sendJson(res, 400, SECURITY_GENERIC); }
+    const result = estimateTaxUSA(payload);
+    let emailed = false;
+    if (payload.sendEmail || payload.reportEmail) {
+      try { emailed = await maybeEmailCalcUsaReport(result, String(payload.reportEmail || '').trim()); }
+      catch { emailed = false; }
+    }
+    return sendJson(res, 200, { ok: true, estimation: true, currency: 'USD', emailed, result });
+  });
+}
+
 // --- Course: narrated video lessons FR/EN + written modules ----------------
 // Videos (854x480) live inside videos.enc.part1..4 (chunked AES-256-GCM,
 // safe to commit): served token-protected with Range support, decrypting only the
@@ -1285,6 +1537,23 @@ function handleVideo(req, res, url, n, lang) {
 
 // --- Chat robot (stateless, TEMPRO context ONLY) -------------------
 const CHAT_KEYWORDS = [
+  ['bundle-usa-pro', ['usa all-in-one', 'usa tout-en-un', 'bundle usa pro']],
+  ['usa-bundle-guides', ['usa bundle', 'bundle usa', '6 usa guides', '6 guides usa', 'usa premium bundle']],
+  ['pack-excel-usa', ['usa excel pack', 'pack excel usa', '4 usa templates']],
+  ['abo-usa-premium', ['usa premium subscription', 'abonnement usa premium']],
+  ['abo-usa-essentiel', ['usa essential', 'abonnement usa essentiel']],
+  ['abo-usa-pro', ['usa pro subscription', 'abonnement usa pro']],
+  ['calculateur-usa', ['usa calculator', 'calculateur usa', 'us calculator', 'irs calculator']],
+  ['usa-guide-w2', ['w-2 guide', 'w2 guide', 'guide w-2', 'maximize your u.s. refund']],
+  ['usa-guide-1099', ['1099 guide', 'guide 1099']],
+  ['usa-guide-deductions', ['usa deductions guide', 'deductions & credits premium']],
+  ['usa-guide-llc', ['llc guide', 'guide llc', 'small business guide']],
+  ['usa-guide-audit-protection', ['audit protection when filing', 'usa audit protection']],
+  ['usa-guide-irs-audit', ['irs audit guide', 'irs notices', 'guide irs']],
+  ['excel-usa-autonome', ['schedule c template', 'usa self-employed excel', 'excel usa autonome']],
+  ['excel-usa-locatif', ['schedule e template', 'usa rental excel', 'excel usa locatif']],
+  ['excel-usa-budget', ['usa budget excel', 'excel usa budget']],
+  ['excel-usa-estimates', ['estimated taxes template', 'quarterly estimates excel', 'excel usa estimates']],
   ['bundle-pro', ['tout-en-un', 'tout en un', 'bundle pro', 'all-in-one', 'all in one']],
   ['abo-premium', ['premium']],
   ['abo-essentiel', ['essentiel', 'essential']],
@@ -1307,7 +1576,15 @@ function normalizeChatText(s) {
 }
 function chatPrice(id) {
   const p = PRODUCTS[id];
-  return formatCAD(p.priceCents) + (p.recurring ? '/mois' : '');
+  return formatMoneyCents(p.priceCents, productCurrency(p)) + (p.recurring ? '/mois' : '');
+}
+function chatCurrencyNote(id, en) {
+  const p = PRODUCTS[id];
+  if (productCurrency(p) === 'USD') {
+    return en ? ' USD (English product; pay the CAD equivalent by Interac, or write before paying if you cannot send Interac).'
+              : ' USD (produit en anglais; payer l’équivalent CAD par Interac, ou écrire avant de payer si vous ne pouvez pas envoyer d’Interac).';
+  }
+  return en ? ' CAD, taxes included.' : ' CAD, taxes incluses.';
 }
 function chatReply(rawMessage, lang) {
   const en = lang === 'en';
@@ -1356,9 +1633,13 @@ function chatReply(rawMessage, lang) {
           ? (en ? '\n30-day access, printable PDF report (print to PDF) + optional email report. Estimate only, not CRA-certified.'
                 : '\nAccès 30 jours, rapport imprimable en PDF + envoi du rapport par courriel en option. Estimation seulement, pas certifié ARC.')
           : p.tier ? '\n' + aboLine : '';
-      return (en ? p.nameEn : p.name) + ' — ' + chatPrice(id) + ' CAD, ' +
-        (en ? 'taxes included.' : 'taxes incluses.') + extra + '\n' + paymentLine + '\n' + disclaimer;
+      return (en ? p.nameEn : p.name) + ' — ' + chatPrice(id) + chatCurrencyNote(id, en) + extra + '\n' + paymentLine + '\n' + disclaimer;
     }
+  }
+  if (has('usa', 'u.s.', 'irs', 'w-2', '1099', 'llc', 'schedule c', 'schedule e')) {
+    return (en
+      ? 'TEMPRO USA premium (USD, English): 6 guides (W-2 $49.99, 1099 $69.99, Deductions & Credits $59.99, Small Business & LLC $79.99, IRS Audit & Notices $99.99, Audit Protection $129.99; all 6 bundle $299.99), USA Refund Calculator $49.99 (30 days, estimate only), 4 USA Excel templates (pack $149.99), USA subscriptions $29.99/$59.99/$99.99 per month, USA All-in-One $399.99. General information only, not tax advice, no refund/audit guarantee.\n'
+      : 'TEMPRO USA premium (USD, en anglais) : 6 guides (W-2 49,99 $, 1099 69,99 $, Déductions et crédits 59,99 $, Petite entreprise et LLC 79,99 $, Audit IRS 99,99 $, Protection audit 129,99 $; bundle des 6 : 299,99 $), calculateur USA 49,99 $ (30 jours, estimation seulement), 4 templates Excel USA (pack 149,99 $), abonnements USA 29,99 $/59,99 $/99,99 $ par mois, tout-en-un USA 399,99 $. Information générale seulement, pas un avis fiscal, aucune garantie.\n') + paymentLine;
   }
   if (has('excel', 'template', 'modele excel', 'spreadsheet')) {
     return (en
@@ -1379,8 +1660,8 @@ function chatReply(rawMessage, lang) {
   if (has('prix', 'price', 'combien', 'cout', 'cost', 'liste', 'list', 'catalogue', 'catalog',
     'produits', 'products', 'offrez', 'offer', 'quels produits')) {
     const list = Object.values(PRODUCTS).map((p) =>
-      '• ' + (en ? p.nameEn : p.name) + ' — ' + chatPrice(p.id)).join('\n');
-    return (en ? 'TEMPRO catalogue (CAD, taxes included):\n' : 'Catalogue TEMPRO (CAD, taxes incluses) :\n') +
+      '• ' + (en ? p.nameEn : p.name) + ' — ' + chatPrice(p.id) + ' ' + productCurrency(p)).join('\n');
+    return (en ? 'TEMPRO catalogue (Canada CAD taxes included + USA USD; one currency per order):\n' : 'Catalogue TEMPRO (Canada CAD taxes incluses + USA USD; une devise par commande) :\n') +
       list + '\n' + aboLine + '\n' + paymentLine;
   }
   if (has('interac', 'payer', 'paiement', 'virement', 'pay', 'payment', 'e-transfer', 'etransfer', 'carte de credit', 'credit card')) {
@@ -1496,10 +1777,11 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/products') {
     if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
     return sendJson(res, 200, {
-      ok: true, currency: 'CAD', taxesIncluded: true,
+      ok: true, currency: 'CAD', taxesIncluded: true, currencies: ['CAD', 'USD'],
       products: Object.values(PRODUCTS).map((p) => ({
-        id: p.id, name: p.name, nameEn: p.nameEn, kind: p.kind,
-        price: p.priceCents / 100, priceFormatted: formatCAD(p.priceCents) + (p.recurring ? '/mois' : ''),
+        id: p.id, name: p.name, nameEn: p.nameEn, kind: p.kind, currency: productCurrency(p),
+        price: p.priceCents / 100,
+        priceFormatted: formatMoneyCents(p.priceCents, productCurrency(p)) + (p.recurring ? '/mois' : ''),
         recurring: p.recurring || null,
       })),
     });
@@ -1513,6 +1795,11 @@ const server = http.createServer((req, res) => {
     if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
     if (rateLimited(req, res, 'chat', 20, 60 * 1000)) return;
     return handleChat(req, res);
+  }
+  if (pathname === '/api/calc-usa') {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    if (rateLimited(req, res, 'calc', 60, 15 * 60 * 1000)) return;
+    return handleCalcUsaApi(req, res);
   }
   if (pathname === '/api/calc') {
     if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
@@ -1554,6 +1841,12 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST') return handleCalcPost(req, res, url);
     return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
   }
+  if (pathname === '/calculateur-usa' || pathname === '/calculator-usa') {
+    if (rateLimited(req, res, 'access', 120, 15 * 60 * 1000)) return;
+    if (req.method === 'GET') return handleCalcUsaGet(req, res, url);
+    if (req.method === 'POST') return handleCalcUsaPost(req, res, url);
+    return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+  }
   if (pathname === '/cours') {
     if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
     if (rateLimited(req, res, 'access', 120, 15 * 60 * 1000)) return;
@@ -1592,7 +1885,7 @@ if (require.main === module) {
 module.exports = {
   server, PRODUCTS, EXCEL_IDS, LETTRES_IDS, ITEM_FILES, entitlementsFor, tierScope,
   validateOrder, buildOrderResponse, formatCAD, chatReply, emailjsConfigured,
-  signToken, verifyToken, releaseConfigured, estimateTax, buildClientLinks,
+  signToken, verifyToken, releaseConfigured, estimateTax, estimateTaxUSA, buildClientLinks, productCurrency, formatMoneyCents, USA_GUIDE_IDS, EXCEL_USA_IDS,
   loadVideos, videoEntry, videosConfigured, decryptedVideoRange,
   videosLayout, readVideosSync, readVideos,
 };

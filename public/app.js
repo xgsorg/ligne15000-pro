@@ -4,6 +4,9 @@
    the server always recomputes totals. */
 const PRODUCTS = {
   'calculateur': { name: 'Calculateur remboursement PRO (30 jours)', nameEn: 'PRO Refund Calculator (30 days)', price: 49.99 },
+  'calculateur-reer-celi': { name: 'Calculateur REER / CELI PRO (30 jours)', nameEn: 'RRSP / TFSA Calculator PRO (30 days)', price: 39.99 },
+  'calculateur-hypotheque': { name: 'Calculateur hypothécaire PRO (30 jours)', nameEn: 'Mortgage Calculator PRO (30 days)', price: 39.99 },
+  'pack-calculateurs-finance': { name: 'Pack calculateurs finance — REER/CELI + hypothèque', nameEn: 'Finance Calculator Pack — RRSP/TFSA + Mortgage', price: 64.99 },
   'excel-autonome': { name: 'Template Excel — Travailleur autonome', nameEn: 'Excel Template — Self-Employed', price: 59.99 },
   'excel-locatif': { name: 'Template Excel — Revenus locatifs', nameEn: 'Excel Template — Rental Income', price: 59.99 },
   'excel-budget': { name: 'Template Excel — Budget et dépenses', nameEn: 'Excel Template — Budget & Expenses', price: 44.99 },
@@ -32,6 +35,12 @@ const PRODUCTS = {
   'excel-usa-budget': { name: 'USA Excel — Budget & Bills', nameEn: 'USA Excel — Budget & Bills', price: 44.99, currency: 'USD' },
   'excel-usa-estimates': { name: 'USA Excel — Quarterly Estimated Taxes', nameEn: 'USA Excel — Quarterly Estimated Taxes', price: 44.99, currency: 'USD' },
   'pack-excel-usa': { name: 'USA Excel Pack — All 4 Templates', nameEn: 'USA Excel Pack — All 4 Templates', price: 149.99, currency: 'USD' },
+  'lettres-usa-irs': { name: 'USA Letter Templates — IRS', nameEn: 'USA Letter Templates — IRS', price: 34.99, currency: 'USD' },
+  'lettres-usa-employeur': { name: 'USA Letter Templates — Employer & Payroll', nameEn: 'USA Letter Templates — Employer & Payroll', price: 34.99, currency: 'USD' },
+  'lettres-usa-proprio': { name: 'USA Letter Templates — Landlord / Tenant', nameEn: 'USA Letter Templates — Landlord / Tenant', price: 34.99, currency: 'USD' },
+  'lettres-usa-etat': { name: 'USA Letter Templates — State Tax Agency', nameEn: 'USA Letter Templates — State Tax Agency', price: 34.99, currency: 'USD' },
+  'pack-lettres-usa': { name: 'USA Letter Pack — All 4 Sets', nameEn: 'USA Letter Pack — All 4 Sets', price: 89.99, currency: 'USD' },
+  'formation-usa': { name: 'USA Tax Training (4 video modules EN + written)', nameEn: 'USA Tax Training (4 video modules EN + written)', price: 179.99, currency: 'USD' },
   'abo-usa-essentiel': { name: 'USA Essential Subscription — 1 month', nameEn: 'USA Essential Subscription — 1 month', price: 29.99, per: true, currency: 'USD' },
   'abo-usa-pro': { name: 'USA PRO Subscription — 1 month', nameEn: 'USA PRO Subscription — 1 month', price: 59.99, per: true, currency: 'USD' },
   'abo-usa-premium': { name: 'USA Premium Subscription — 1 month', nameEn: 'USA Premium Subscription — 1 month', price: 99.99, per: true, currency: 'USD' },
@@ -49,10 +58,10 @@ const I18N_EN = {
   heroPoint3: '✓ Delivered by email after payment is confirmed',
   dashTitle:'Calculator preview', dashRefund:'Estimated refund', dashCalc:'Federal + Québec calculator', dashExcel:'4 Excel templates ready', dashVideo:'6 FR / EN video lessons', dashLetters:'CRA · RQ · employer letters', catCalc:'Calculator', catVideo:'Video training', catLetters:'Letters', catSub:'Subscriptions', productsKicker:'The toolbox', productsTitle: 'Pick your tool',
   productsSub: 'One tool at a time, a manual monthly subscription, or the all-in-one. No guarantee of a refund or of not being audited.',
-  taxesIncluded: 'CAD, taxes included', addToCart: 'Add to cart', addBundle: 'Add the all-in-one to cart',
+  taxesIncluded: 'CAD, taxes included', usdTaxes: 'USD, taxes included', addToCart: 'Add to cart', addBundle: 'Add the all-in-one to cart',
   bundleTag: 'Best value',
   't_bundle-pro': 'PRO All-in-One',
-  'd_bundle-pro': 'Calculator for 1 year + all 4 Excel templates + the complete training (narrated FR/EN videos + written modules, 365 days) + all 4 letter template sets. One payment, all your access by email after payment is confirmed.',
+  'd_bundle-pro': 'Calculators for 1 year (refund + RRSP/TFSA + mortgage) + all 4 Excel templates + the complete training (narrated FR/EN videos + written modules, 365 days) + all 4 letter template sets. One payment, all your access by email after payment is confirmed.',
   howTitle: 'How it works',
   step1Title: 'Order',
   step1Text: 'Choose your products, enter your name and email. You get an order reference (e.g. PRO-XXXXXX). Nothing is stored on this site.',
@@ -82,7 +91,7 @@ const I18N_EN = {
   faq5q: 'Does the calculator file my return?',
   faq5a: 'No. It is an approximate 2025 estimate from the numbers you enter, with a printable PDF report and optional email delivery. It is not CRA-certified and sends nothing to the CRA or Revenu Québec.',
   faq6q: 'Are taxes included? Any guarantee?',
-  faq6a: 'Yes, all prices are CAD, taxes included. No guarantee of a refund or of not being audited: these are tools and general information, not personalized tax advice.',
+  faq6a: 'Yes, all prices include taxes: Canada products in CAD, USA products in USD (one currency per order). No guarantee of a refund or of not being audited: these are tools and general information, not personalized tax advice.',
   faq7q: 'What if I received nothing?',
   faq7a: 'Check your spam folder, then write to <strong>ligne15000@outlook.com</strong> with your order reference.',
   footerTagline: '<strong>TEMPRO</strong> — Digital tax tools, Québec & federal.',
@@ -102,6 +111,12 @@ const I18N_EN = {
   // Product cards
   'tag_calculateur': 'Featured tool', 't_calculateur': 'PRO Refund Calculator',
   'd_calculateur': 'Estimate your 2025 federal + Québec tax and refund: printable PDF report and optional email report. 30-day access. Estimate only, not CRA-certified.',
+  'tag_calculateur-reer-celi': 'Finance', 't_calculateur-reer-celi': 'RRSP / TFSA Calculator PRO',
+  'd_calculateur-reer-celi': 'Project your RRSP and TFSA to retirement: contributions, compound growth, RRSP tax refund and after-tax value. Printable report + email. 30-day access. Projection only.',
+  'tag_calculateur-hypotheque': 'Finance', 't_calculateur-hypotheque': 'Mortgage Calculator PRO',
+  'd_calculateur-hypotheque': 'Canadian monthly payment, down payment, mortgage insurance under 20% down, stress test, GDS/TDS ratios and total interest. Printable report + email. 30-day access. Estimate only.',
+  'tag_pack-calculateurs-finance': 'Finance pack', 't_pack-calculateurs-finance': 'Finance Calculator Pack — RRSP/TFSA + Mortgage',
+  'd_pack-calculateurs-finance': 'Both finance calculators together (30-day access each), cheaper than separately.',
   'tag_excel-autonome': 'Excel', 't_excel-autonome': 'Excel Template — Self-Employed',
   'd_excel-autonome': 'Income, deductible expenses, GST/QST and monthly tracking for the self-employed.',
   'tag_excel-locatif': 'Excel', 't_excel-locatif': 'Excel Template — Rental Income',
@@ -127,11 +142,11 @@ const I18N_EN = {
   'tag_abo-essentiel': 'Subscription', 't_abo-essentiel': 'Essential Subscription',
   'd_abo-essentiel': 'Calculator + letter templates, 30-day member page. Manual Interac payment each month, no automatic renewal.',
   'tag_abo-pro': 'Subscription', 't_abo-pro': 'PRO Subscription',
-  'd_abo-pro': 'Calculator + letters + Excel templates, 30-day member page. Manual Interac payment each month, no automatic renewal.',
+  'd_abo-pro': 'Calculators (refund + RRSP/TFSA + mortgage) + letters + Excel templates, 30-day member page. Manual Interac payment each month, no automatic renewal.',
   usaTitle: 'USA guides, calculator & Excel templates',
-  usaSub: 'Premium English PDF guides, a USD refund calculator and USA Excel templates. Prices in USD, one currency per order. Pay the CAD equivalent by Interac, or write to us before paying if you cannot send Interac. General information only, not tax advice; no guarantee of a refund or of no IRS audit.',
+  usaSub: 'Premium English PDF guides, a USD refund calculator, USA Excel templates, USA letter templates and USA video training. Prices in USD, taxes included, one currency per order. Pay the CAD equivalent by Interac, or write to us before paying if you cannot send Interac. General information only, not tax advice; no guarantee of a refund or of no IRS audit.',
   't_bundle-usa-pro': 'USA All-in-One PRO',
-  'd_bundle-usa-pro': 'USA calculator for 1 year + all 6 USA premium guides + all 4 USA Excel templates. One payment, access by email after payment is confirmed.',
+  'd_bundle-usa-pro': 'USA calculator for 1 year + all 6 USA premium guides + all 4 USA Excel templates + all 4 USA letter sets + USA Tax Training (4 video modules EN + written, 365 days). One payment, access by email after payment is confirmed.',
   'tag_abo-premium': 'Subscription', 't_abo-premium': 'Premium Subscription',
   'd_abo-premium': 'Everything: calculator + letters + Excel + FR/EN video and written training, 30-day member page. Manual Interac payment each month.',
 };
@@ -283,7 +298,7 @@ $('#order-form').addEventListener('submit', async (ev) => {
       '<h3>✅ ' + esc(t('thanks') + data.reference) + '</h3>' +
       '<p>' + esc(data.emailed ? t('emailed') : t('notEmailed')) + '</p>' +
       '<p><strong>' + esc(t('total')) + esc(data.currency === 'USD' ? '$' + Number(data.total).toFixed(2) : (lang === 'en' ? '$' + Number(data.total).toFixed(2) : data.totalFormatted)) + ' ' + esc(data.currency || 'CAD') + '</strong></p>' +
-      (data.currency === 'USD' ? '<p>USD order: send the CAD equivalent by Interac, or write to ligne15000@outlook.com before paying if you cannot send Interac.</p>' : '') +
+      (data.currency === 'USD' ? '<p>USD order (taxes included): send the CAD equivalent by Interac, or write to ligne15000@outlook.com before paying if you cannot send Interac.</p>' : '') +
       '<p>' + esc(t('interacTo')) + '<strong>' + esc(data.payment.to) + '</strong><br>' +
       esc(t('interacMsg')) + '<strong>' + esc(data.payment.message) + '</strong><br>' +
       esc(t('autodeposit')) + '</p>' +

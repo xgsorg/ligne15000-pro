@@ -39,7 +39,7 @@ const INTERAC_EMAIL = process.env.INTERAC_EMAIL || 'ligne15000@outlook.com';
 const OWNER_EMAIL = 'ligne15000@outlook.com'; // order + security-alert recipient
 const MAX_BODY_BYTES = 16 * 1024; // 16 KB
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL ||
-  'https://ligne15000-pro-production.up.railway.app').replace(/\/+$/, '');
+  'https://tempro-production.up.railway.app').replace(/\/+$/, '');
 const CONTENT_ENC_PATH = path.join(__dirname, 'content.enc');
 const VIDEOS_ENC_PATH = path.join(__dirname, 'videos.enc');
 // Deployed form: the archive is split into 4 parts (< 20 MB each for
@@ -777,6 +777,23 @@ function invalidLinkPage(res, what) {
     'Écrivez à ' + OWNER_EMAIL + ' avec votre référence de commande.</p>', 403));
 }
 
+function cookieToken(req){const m=/(?:^|;\s*)tempro_member=([^;]+)/.exec(req.headers.cookie||'');try{return m?decodeURIComponent(m[1]):''}catch{return ''}}
+function accessToken(req,url){return url.searchParams.get('token')||cookieToken(req)}
+function handleLoginGet(req,res,url){
+ const err=url.searchParams.get('err')?'<p class="warn">Courriel ou code membre invalide / expiré.</p>':'';
+ return sendSimplePage(res,simplePage('Connexion membre','<h1>🔐 Connexion membre TEMPRO</h1><p>Entrez le courriel de votre commande et votre <strong>code membre</strong> reçu par courriel après le paiement (Release).</p>'+err+'<form method="POST" action="/connexion"><label>Courriel</label><input name="email" type="email" required autocomplete="email"><label>Code membre</label><input name="code" required autocomplete="off" placeholder="Collez votre code membre"><p><button type="submit">Sign in / Se connecter</button></p></form><p class="muted">Pas encore abonné? <a href="/#cat-abo">Voir les abonnements</a>. Code perdu? Écrivez à '+OWNER_EMAIL+'.</p>'));
+}
+function handleLoginPost(req,res){
+ let size=0;const chunks=[];req.on('data',c=>{size+=c.length;if(size<=MAX_BODY_BYTES)chunks.push(c)});
+ req.on('end',()=>{const f=new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+  const email=String(f.get('email')||'').trim().toLowerCase();
+  let code=String(f.get('code')||'').trim();
+  const tm=/[?&]token=([^&\s]+)/.exec(code); if(tm)code=decodeURIComponent(tm[1]);
+  const payload=verifyToken(code,'access');
+  if(!payload||!payload.tier||payload.e.toLowerCase()!==email){res.writeHead(303,{...securityHeaders(),Location:'/connexion?err=1','Cache-Control':'no-store'});return res.end();}
+  const maxAge=Math.max(0,Math.floor((payload.exp-Date.now())/1000));
+  res.writeHead(303,{...securityHeaders(),Location:'/membre','Cache-Control':'no-store','Set-Cookie':'tempro_member='+encodeURIComponent(code)+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge});res.end();});
+}
 // --- Release flow -----------------------------------------------------------
 // Released refs remembered in memory only (double-click protection; reset on
 // redeploy — re-release simply re-emails the same client).
@@ -831,9 +848,9 @@ function buildClientLinks(payload) {
   if (ent.tier) {
     const tok = signToken({ t: 'access', ...base, s: tierScope(ent.tier), tier: ent.tier, exp: Date.now() + 30 * DAY });
     links.push({
-      label: '⭐ Ouvrir ma page membre (abonnement ' + ent.tier + ')',
+      label: '⭐ Sign in — Ouvrir mon dashboard membre (abonnement ' + ent.tier + ')',
       url: PUBLIC_BASE_URL + '/membre?token=' + encodeURIComponent(tok),
-      note: 'Accès membre valide 30 jours. Renouvellement manuel : nouveau virement Interac chaque mois, aucun renouvellement automatique.',
+      note: 'Accès membre valide 30 jours. Connexion : '+PUBLIC_BASE_URL+'/connexion avec votre courriel + code membre : '+tok+' — gardez ce code secret. Renouvellement manuel Interac chaque mois.',
     });
   }
   return links;
@@ -885,7 +902,7 @@ function handleReleaseConfirm(req, res) {
 }
 function handleDownload(req, res, url) {
   const item = url.searchParams.get('item') || url.searchParams.get('p') || '';
-  const token = url.searchParams.get('token') || '';
+  const token = accessToken(req, url);
   const dl = verifyToken(token, 'download');
   const acc = dl ? null : verifyToken(token, 'access');
   const allowed = (dl && dl.i.includes(item)) || (acc && acc.s.includes(item));
@@ -909,9 +926,9 @@ function handleDownload(req, res, url) {
   return res.end(req.method === 'HEAD' ? undefined : file.buf);
 }
 function handleMember(req, res, url) {
-  const token = url.searchParams.get('token') || '';
+  const token = accessToken(req, url);
   const payload = verifyToken(token, 'access');
-  if (!payload || !payload.tier) return invalidLinkPage(res, 'membre (30 jours)');
+  if (!payload || !payload.tier) { res.writeHead(303, {...securityHeaders(), Location: '/connexion', 'Cache-Control': 'no-store'}); return res.end(); }
   const t = encodeURIComponent(token);
   const rows = [];
   if (payload.s.includes('calc')) rows.push('<li><a class="btn" href="/calculateur?token=' + t + '">🧮 Calculateur remboursement PRO</a></li>');
@@ -920,12 +937,16 @@ function handleMember(req, res, url) {
   }
   if (payload.s.includes('cours')) rows.push('<li><a class="btn" href="/cours?token=' + t + '">🎓 Formation impôts complète</a></li>');
   const exp = new Date(payload.exp).toLocaleDateString('fr-CA', { timeZone: 'America/Toronto', dateStyle: 'long' });
-  return sendSimplePage(res, simplePage('Page membre',
-    '<h1>⭐ Page membre — abonnement ' + escapeHtml(payload.tier) + '</h1>' +
-    '<p>Bonjour ' + escapeHtml(payload.n || '') + ' — commande ' + escapeHtml(payload.r) +
-    '. Accès valide jusqu\'au <strong>' + escapeHtml(exp) + '</strong>.</p><ul>' + rows.join('') + '</ul>' +
+  const daysLeft = Math.max(0, Math.ceil((payload.exp - Date.now()) / DAY));
+  const planName = { essentiel: 'Essentiel — calculateur + lettres', pro: 'PRO — calculateur + lettres + Excel', premium: 'Premium — tout + formation' }[payload.tier];
+  return sendSimplePage(res, simplePage('Dashboard membre',
+    '<h1>⭐ Dashboard membre TEMPRO</h1>' +
+    '<p>Bonjour ' + escapeHtml(payload.n || '') + ' (' + escapeHtml(payload.e) + ')<br>Commande ' + escapeHtml(payload.r) + '</p>' +
+    '<p class="ok"><strong>Plan choisi : ' + escapeHtml(planName) + '</strong><br>⏳ Il reste <strong>' + daysLeft + ' jour(s)</strong> — accès valide jusqu\'au <strong>' + escapeHtml(exp) + '</strong> (30 jours).</p>' +
+    '<h2>✅ Vos services inclus</h2><ul>' + rows.join('') + '</ul>' +
     '<p class="warn">Renouvellement <strong>manuel</strong> : envoyez un nouveau virement Interac à ' + INTERAC_EMAIL +
     ' chaque mois pour prolonger. Aucun renouvellement automatique, aucun prélèvement sur une carte.</p>' +
+    '<p><a href="/deconnexion">Se déconnecter</a> · <a href="/">Retour au site</a></p>' +
     '<p class="muted">Information générale seulement. Le calculateur donne une estimation, pas une déclaration certifiée ARC. Aucune garantie de remboursement ni d\'absence d\'audit.</p>'));
 }
 
@@ -1114,14 +1135,14 @@ async function maybeEmailCalcReport(result, reportEmail) {
   return true;
 }
 function handleCalcGet(req, res, url) {
-  const token = url.searchParams.get('token') || '';
+  const token = accessToken(req, url);
   const payload = calcAccess(token);
   if (!payload) return invalidLinkPage(res, 'du calculateur');
   return sendSimplePage(res, simplePage('Calculateur remboursement PRO',
     calcFormHtml(token, { reportEmail: payload.e }, null, '')));
 }
 function handleCalcPost(req, res, url) {
-  const token = url.searchParams.get('token') || '';
+  const token = accessToken(req, url);
   if (!calcAccess(token)) return invalidLinkPage(res, 'du calculateur');
   let size = 0; const chunks = [];
   req.on('data', (c) => { size += c.length; if (size <= MAX_BODY_BYTES) chunks.push(c); });
@@ -1171,7 +1192,7 @@ function coursAccess(token) {
   return payload && payload.s.includes('cours') ? payload : null;
 }
 function handleCoursIndex(req, res, url) {
-  const token = url.searchParams.get('token') || '';
+  const token = accessToken(req, url);
   const payload = coursAccess(token);
   if (!payload) return invalidLinkPage(res, 'de la formation');
   const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'fr';
@@ -1203,7 +1224,7 @@ function handleCoursIndex(req, res, url) {
     '<p class="muted">Information générale seulement, pas un avis fiscal personnalisé. Aucune garantie de remboursement ni d\'absence d\'audit.</p>'));
 }
 function handleCoursModule(req, res, url, n) {
-  const token = url.searchParams.get('token') || '';
+  const token = accessToken(req, url);
   if (!coursAccess(token)) return invalidLinkPage(res, 'de la formation');
   let html = null;
   try {
@@ -1223,7 +1244,7 @@ function handleCoursModule(req, res, url, n) {
   return res.end(req.method === 'HEAD' ? undefined : html);
 }
 function handleVideo(req, res, url, n, lang) {
-  const token = url.searchParams.get('token') || '';
+  const token = accessToken(req, url);
   if (!coursAccess(token)) return invalidLinkPage(res, 'vidéo de la formation');
   const entry = videoEntry(n, lang);
   const file = entry ? null : videoFile(n, lang);
@@ -1513,7 +1534,16 @@ const server = http.createServer((req, res) => {
     if (rateLimited(req, res, 'download', 120, 15 * 60 * 1000)) return;
     return handleDownload(req, res, url);
   }
-  if (pathname === '/membre') {
+  if (pathname === '/connexion' || pathname === '/login' || pathname === '/signin') {
+    if (rateLimited(req, res, 'login', 30, 15 * 60 * 1000)) return;
+    if (req.method === 'GET') return handleLoginGet(req, res, url);
+    if (req.method === 'POST') return handleLoginPost(req, res);
+    return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+  }
+  if (pathname === '/deconnexion' || pathname === '/logout') {
+    res.writeHead(303, {...securityHeaders(), Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': 'tempro_member=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'}); return res.end();
+  }
+  if (pathname === '/membre' || pathname === '/dashboard') {
     if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
     if (rateLimited(req, res, 'access', 120, 15 * 60 * 1000)) return;
     return handleMember(req, res, url);

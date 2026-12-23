@@ -1,0 +1,312 @@
+'use strict';
+/* LIGNE 15000 PRO front-end: cart, order form, FR/EN toggle, promo, chat.
+   No inline scripts/styles (CSP 'self'). Prices here are display-only;
+   the server always recomputes totals. */
+const PRODUCTS = {
+  'calculateur': { name: 'Calculateur remboursement PRO (30 jours)', nameEn: 'PRO Refund Calculator (30 days)', price: 49.99 },
+  'excel-autonome': { name: 'Template Excel — Travailleur autonome', nameEn: 'Excel Template — Self-Employed', price: 59.99 },
+  'excel-locatif': { name: 'Template Excel — Revenus locatifs', nameEn: 'Excel Template — Rental Income', price: 59.99 },
+  'excel-budget': { name: 'Template Excel — Budget et dépenses', nameEn: 'Excel Template — Budget & Expenses', price: 44.99 },
+  'excel-acomptes': { name: 'Template Excel — Acomptes provisionnels', nameEn: 'Excel Template — Tax Instalments', price: 44.99 },
+  'pack-excel': { name: 'Pack Excel — Les 4 templates', nameEn: 'Excel Pack — All 4 Templates', price: 149.99 },
+  'formation': { name: 'Formation impôts complète (vidéos FR/EN + écrit)', nameEn: 'Complete Tax Training (FR/EN videos + written)', price: 199.99 },
+  'lettres-arc': { name: 'Modèles de lettres — ARC', nameEn: 'Letter Templates — CRA', price: 29.99 },
+  'lettres-rq': { name: 'Modèles de lettres — Revenu Québec', nameEn: 'Letter Templates — Revenu Québec', price: 29.99 },
+  'lettres-employeur': { name: 'Modèles de lettres — Employeur', nameEn: 'Letter Templates — Employer', price: 29.99 },
+  'lettres-proprio': { name: 'Modèles de lettres — Propriétaire / locataire', nameEn: 'Letter Templates — Landlord / Tenant', price: 29.99 },
+  'pack-lettres': { name: 'Pack lettres — Les 4 ensembles', nameEn: 'Letter Pack — All 4 Sets', price: 79.99 },
+  'abo-essentiel': { name: 'Abonnement Essentiel — 1 mois', nameEn: 'Essential Subscription — 1 month', price: 29.99, per: true },
+  'abo-pro': { name: 'Abonnement PRO — 1 mois', nameEn: 'PRO Subscription — 1 month', price: 59.99, per: true },
+  'abo-premium': { name: 'Abonnement Premium — 1 mois', nameEn: 'Premium Subscription — 1 month', price: 99.99, per: true },
+  'bundle-pro': { name: 'Tout-en-un PRO', nameEn: 'PRO All-in-One', price: 499.99 },
+};
+const I18N_EN = {
+  navAria: 'Main navigation', navProducts: 'Products', navHow: 'How it works', navOrder: 'Order',
+  heroEyebrow: 'LIGNE 15000 PRO · Digital tax tools · Québec & federal',
+  heroTitle: 'Your taxes, PRO mode.',
+  heroSub: 'Refund calculator, Excel templates, training in <strong>narrated FR/EN videos + written modules</strong> and letter templates — by a tax preparer. Prices in CAD, <strong>taxes included</strong>, pay by Interac e-Transfer.',
+  heroSee: 'See the products', heroHow: 'How it works',
+  heroPoint1: '✓ Taxes included, no hidden fees',
+  heroPoint2: '✓ Pay by Interac e-Transfer',
+  heroPoint3: '✓ Delivered by email after payment is confirmed',
+  productsTitle: 'Our PRO products',
+  productsSub: 'One tool at a time, a manual monthly subscription, or the all-in-one. No guarantee of a refund or of not being audited.',
+  taxesIncluded: 'CAD, taxes included', addToCart: 'Add to cart', addBundle: 'Add the all-in-one to cart',
+  bundleTag: 'Best value',
+  't_bundle-pro': 'PRO All-in-One',
+  'd_bundle-pro': 'Calculator for 1 year + all 4 Excel templates + the complete training (narrated FR/EN videos + written modules, 365 days) + all 4 letter template sets. One payment, all your access by email after payment is confirmed.',
+  howTitle: 'How it works',
+  step1Title: 'Order',
+  step1Text: 'Choose your products, enter your name and email. You get an order reference (e.g. PRO-XXXXXX). Nothing is stored on this site.',
+  step2Title: 'Pay by Interac e-Transfer',
+  step2Text: 'Send the total (taxes included) by Interac e-Transfer to <strong>ligne15000@outlook.com</strong> — autodeposit, no security question. Put your reference and email in the transfer message. Subscriptions renew manually each month, with no automatic charge.',
+  step3Title: 'Get your access',
+  step3Text: 'After King confirms payment, your links arrive <strong>by email</strong>: downloads (14 days), calculator (30 days, bundle 1 year), training (365 days) or subscription member page (30 days). Check your spam folder.',
+  orderTitle: 'Your order',
+  orderSub: 'No account to create. No data stored on this site: your order reaches us by email.',
+  cartTitle: 'Cart',
+  cartEmpty: 'Your cart is empty. <a href="#produits">Choose a product above.</a>',
+  cartTotalLabel: 'Total (taxes included):',
+  nameLabel: 'Full name', namePlaceholder: 'E.g. Marie Tremblay',
+  emailLabel: 'Delivery email', emailPlaceholder: 'you@example.ca',
+  emailHint: 'Your access and links will be sent to this address after payment is confirmed.',
+  submitBtn: 'Confirm my order',
+  formHint: 'On confirming, you will get your order reference and Interac payment instructions. Nothing is paid on this site.',
+  faqTitle: 'Frequently asked questions',
+  faq1q: 'How will I receive my access?',
+  faq1a: 'By email, at the address in the form, after King confirms your Interac payment (Release docs button). Download links valid 14 days, calculator 30 days (1 year with the all-in-one), training 365 days, subscription member page 30 days.',
+  faq2q: 'How do I pay?',
+  faq2a: 'By Interac e-Transfer to <strong>ligne15000@outlook.com</strong>, autodeposit enabled. You must put your PRO-XXXXXX reference and your email in the transfer message.',
+  faq3q: 'Do subscriptions renew automatically?',
+  faq3a: 'No. Each subscription month is a new manual Interac payment. No card charge, no automatic renewal: you only pay for the months you want.',
+  faq4q: 'Is the training video or written?',
+  faq4a: 'Both: 6 narrated video lessons (commented slides with voice-over, in French and English — no human presenter) + the detailed written modules. 365-day access.',
+  faq5q: 'Does the calculator file my return?',
+  faq5a: 'No. It is an approximate 2025 estimate from the numbers you enter, with a printable PDF report and optional email delivery. It is not CRA-certified and sends nothing to the CRA or Revenu Québec.',
+  faq6q: 'Are taxes included? Any guarantee?',
+  faq6a: 'Yes, all prices are CAD, taxes included. No guarantee of a refund or of not being audited: these are tools and general information, not personalized tax advice.',
+  faq7q: 'What if I received nothing?',
+  faq7a: 'Check your spam folder, then write to <strong>ligne15000@outlook.com</strong> with your order reference.',
+  footerTagline: '<strong>LIGNE 15000 PRO</strong> — Digital tax tools, Québec & federal.',
+  footerContact: 'Orders and support: <a href="mailto:ligne15000@outlook.com">ligne15000@outlook.com</a>',
+  footerDisclaimer: 'Important: general information only, not personalized tax, accounting or legal advice. The calculator gives an estimate and is not CRA-certified. No guarantee of a refund or of not being audited. Check current rules with the CRA and Revenu Québec, or consult a professional.',
+  footerMuted: 'No order is stored on this site. Interac payment, delivery by email after payment is confirmed.',
+  promoBtnAria: 'See the offer', closeAria: 'Close',
+  promoTitle: '📣 PRO All-in-One — $499.99',
+  promoText: 'Calculator for <strong>1 year</strong> + 4 Excel templates + <strong>narrated FR/EN video and written</strong> training (365 days) + 4 letter sets, for <strong>$499.99</strong> CAD taxes included.',
+  promoPoint1: '✓ Pay by Interac e-Transfer',
+  promoPoint2: '✓ Access by email after payment is confirmed',
+  promoPoint3: '✓ Taxes included, no hidden fees',
+  promoCta: 'See the all-in-one',
+  chatBtnAria: 'Open chat', chatTitle: '💬 Have a question?',
+  chatWarning: '⚠ Never share your SIN (Social Insurance Number) or your banking information in this chat.',
+  chatPlaceholder: 'Type your question…', chatInputAria: 'Your message', chatSend: 'Send',
+  // Product cards
+  'tag_calculateur': 'Featured tool', 't_calculateur': 'PRO Refund Calculator',
+  'd_calculateur': 'Estimate your 2025 federal + Québec tax and refund: printable PDF report and optional email report. 30-day access. Estimate only, not CRA-certified.',
+  'tag_excel-autonome': 'Excel', 't_excel-autonome': 'Excel Template — Self-Employed',
+  'd_excel-autonome': 'Income, deductible expenses, GST/QST and monthly tracking for the self-employed.',
+  'tag_excel-locatif': 'Excel', 't_excel-locatif': 'Excel Template — Rental Income',
+  'd_excel-locatif': 'Rent, expenses, interest and rental result per property, ready for your return.',
+  'tag_excel-budget': 'Excel', 't_excel-budget': 'Excel Template — Budget & Expenses',
+  'd_excel-budget': 'Monthly budget, expense tracking and bills to pay, easy to keep all year.',
+  'tag_excel-acomptes': 'Excel', 't_excel-acomptes': 'Excel Template — Tax Instalments',
+  'd_excel-acomptes': 'Calculate and track your quarterly federal and Québec instalments to avoid interest.',
+  'tag_pack-excel': 'Excel pack', 't_pack-excel': 'Excel Pack — All 4 Templates',
+  'd_pack-excel': 'Self-employed + rental + budget + instalments: all 4 Excel templates together, cheaper than separately.',
+  'tag_formation': 'Training', 't_formation': 'Complete Tax Training',
+  'd_formation': '6 narrated video modules (commented slides, in French and English) + detailed written modules with scripts. 365-day access.',
+  'tag_lettres-arc': 'Letters', 't_lettres-arc': 'Letter Templates — CRA',
+  'd_lettres-arc': 'Ready-to-adapt letters for the Canada Revenue Agency: requests, replies, objections.',
+  'tag_lettres-rq': 'Letters', 't_lettres-rq': 'Letter Templates — Revenu Québec',
+  'd_lettres-rq': 'Ready-to-adapt letters for Revenu Québec: requests, replies, disputes.',
+  'tag_lettres-employeur': 'Letters', 't_lettres-employeur': 'Letter Templates — Employer',
+  'd_lettres-employeur': 'Professional letters to your employer: pay, slips, leave, corrections.',
+  'tag_lettres-proprio': 'Letters', 't_lettres-proprio': 'Letter Templates — Landlord / Tenant',
+  'd_lettres-proprio': 'Letters for landlords and tenants: rent, repairs, notices and agreements.',
+  'tag_pack-lettres': 'Letter pack', 't_pack-lettres': 'Letter Pack — All 4 Sets',
+  'd_pack-lettres': 'CRA + Revenu Québec + employer + landlord/tenant: all the letter templates.',
+  'tag_abo-essentiel': 'Subscription', 't_abo-essentiel': 'Essential Subscription',
+  'd_abo-essentiel': 'Calculator + letter templates, 30-day member page. Manual Interac payment each month, no automatic renewal.',
+  'tag_abo-pro': 'Subscription', 't_abo-pro': 'PRO Subscription',
+  'd_abo-pro': 'Calculator + letters + Excel templates, 30-day member page. Manual Interac payment each month, no automatic renewal.',
+  'tag_abo-premium': 'Subscription', 't_abo-premium': 'Premium Subscription',
+  'd_abo-premium': 'Everything: calculator + letters + Excel + FR/EN video and written training, 30-day member page. Manual Interac payment each month.',
+};
+const STR = {
+  fr: {
+    remove: 'Retirer', added: 'Ajouté ✓', add: 'Ajouter au panier', addBundle: 'Ajouter le tout-en-un au panier',
+    emptyCart: 'Votre panier est vide. Choisissez un produit ci-dessus.',
+    nameErr: 'Veuillez indiquer votre nom (2 caractères minimum).',
+    emailErr: 'Veuillez indiquer une adresse courriel valide.',
+    sending: 'Envoi…', submit: 'Confirmer ma commande',
+    netErr: 'Erreur réseau. Réessayez, ou écrivez à ligne15000@outlook.com.',
+    thanks: 'Merci ! Commande ', emailed: 'Votre commande a été envoyée par courriel à ligne15000@outlook.com.',
+    notEmailed: 'Cliquez le bouton ci-dessous pour envoyer votre commande par courriel (message prérempli).',
+    mailBtn: '📧 Envoyer ma commande par courriel',
+    total: 'Total (taxes incluses) : ', interacTo: 'Virement Interac à : ',
+    interacMsg: 'Message du virement (obligatoire) : ',
+    autodeposit: 'Dépôt automatique activé — aucune question de sécurité.',
+    delivery: 'Après confirmation du paiement par King, vos liens d’accès/téléchargement arrivent par courriel. Aucune livraison automatique avant le paiement.',
+    chatGreeting: 'Bonjour ! Posez-moi vos questions sur les produits PRO, les prix, le paiement Interac ou la livraison. (Ne transmettez jamais votre NAS ici.)',
+    chatError: 'Désolé, je n’ai pas pu répondre. Écrivez-nous à ligne15000@outlook.com.',
+  },
+  en: {
+    remove: 'Remove', added: 'Added ✓', add: 'Add to cart', addBundle: 'Add the all-in-one to cart',
+    emptyCart: 'Your cart is empty. Choose a product above.',
+    nameErr: 'Please enter your name (2 characters minimum).',
+    emailErr: 'Please enter a valid email address.',
+    sending: 'Sending…', submit: 'Confirm my order',
+    netErr: 'Network error. Try again, or write to ligne15000@outlook.com.',
+    thanks: 'Thank you! Order ', emailed: 'Your order was emailed to ligne15000@outlook.com.',
+    notEmailed: 'Click the button below to send your order by email (prefilled message).',
+    mailBtn: '📧 Send my order by email',
+    total: 'Total (taxes included): ', interacTo: 'Interac e-Transfer to: ',
+    interacMsg: 'Transfer message (required): ',
+    autodeposit: 'Autodeposit enabled — no security question.',
+    delivery: 'After King confirms payment, your access/download links arrive by email. No automatic delivery before payment.',
+    chatGreeting: 'Hello! Ask me about the PRO products, prices, Interac payment or delivery. (Never share your SIN here.)',
+    chatError: 'Sorry, I could not reply. Write to us at ligne15000@outlook.com.',
+  },
+};
+let lang = 'fr';
+try { const s = window.localStorage.getItem('ligne15000pro-lang'); if (s === 'en' || s === 'fr') lang = s; } catch (e) {}
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => [...document.querySelectorAll(sel)];
+const t = (k) => STR[lang][k];
+const productName = (id) => (lang === 'en' ? PRODUCTS[id].nameEn : PRODUCTS[id].name);
+const fmt = (n) => (lang === 'en' ? '$' + n.toFixed(2) : n.toFixed(2).replace('.', ',') + ' $');
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+// --- Cart (digital products: qty 1 each) ---
+const cart = new Set();
+function renderCart() {
+  const list = $('#cart-items');
+  list.innerHTML = [...cart].map((id) =>
+    '<li><span>' + esc(productName(id)) + '</span><strong>' + fmt(PRODUCTS[id].price) +
+    (PRODUCTS[id].per ? (lang === 'en' ? '/month' : '/mois') : '') + '</strong>' +
+    '<button type="button" class="remove-item" data-id="' + id + '">' + t('remove') + '</button></li>').join('');
+  $('#cart-empty').hidden = cart.size > 0;
+  const total = [...cart].reduce((s, id) => s + PRODUCTS[id].price, 0);
+  $('#cart-total').textContent = fmt(total);
+  const badge = $('#nav-cart-count');
+  badge.textContent = String(cart.size);
+  badge.hidden = cart.size === 0;
+  $$('.add-to-cart').forEach((btn) => {
+    const inCart = cart.has(btn.dataset.id);
+    btn.textContent = inCart ? t('added') : (btn.dataset.id === 'bundle-pro' ? t('addBundle') : t('add'));
+    btn.classList.toggle('in-cart', inCart);
+  });
+  $$('.remove-item').forEach((btn) => btn.addEventListener('click', () => {
+    cart.delete(btn.dataset.id); renderCart();
+  }));
+}
+$$('.add-to-cart').forEach((btn) => btn.addEventListener('click', () => {
+  if (cart.has(btn.dataset.id)) cart.delete(btn.dataset.id); else cart.add(btn.dataset.id);
+  renderCart();
+}));
+
+// --- FR/EN toggle ---
+function applyLang(next) {
+  lang = next === 'en' ? 'en' : 'fr';
+  try { window.localStorage.setItem('ligne15000pro-lang', lang); } catch (e) {}
+  document.documentElement.lang = lang === 'en' ? 'en-CA' : 'fr-CA';
+  $$('[data-i18n]').forEach((el) => {
+    if (el._frText === undefined) el._frText = el.textContent;
+    el.textContent = lang === 'en' && I18N_EN[el.dataset.i18n] ? I18N_EN[el.dataset.i18n] : el._frText;
+  });
+  $$('[data-i18n-html]').forEach((el) => {
+    if (el._frHtml === undefined) el._frHtml = el.innerHTML;
+    el.innerHTML = lang === 'en' && I18N_EN[el.dataset.i18nHtml] ? I18N_EN[el.dataset.i18nHtml] : el._frHtml;
+  });
+  $$('[data-i18n-placeholder]').forEach((el) => {
+    if (el._frPlaceholder === undefined) el._frPlaceholder = el.getAttribute('placeholder');
+    el.setAttribute('placeholder',
+      lang === 'en' && I18N_EN[el.dataset.i18nPlaceholder] ? I18N_EN[el.dataset.i18nPlaceholder] : el._frPlaceholder);
+  });
+  $$('[data-i18n-aria]').forEach((el) => {
+    if (el._frAria === undefined) el._frAria = el.getAttribute('aria-label');
+    el.setAttribute('aria-label',
+      lang === 'en' && I18N_EN[el.dataset.i18nAria] ? I18N_EN[el.dataset.i18nAria] : el._frAria);
+  });
+  const toggle = $('#lang-toggle');
+  toggle.textContent = lang === 'en' ? 'FR' : 'EN';
+  toggle.setAttribute('aria-label', lang === 'en' ? 'Passer en français' : 'Switch to English');
+  renderCart();
+}
+$('#lang-toggle').addEventListener('click', () => applyLang(lang === 'en' ? 'fr' : 'en'));
+
+// --- Order ---
+$('#order-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const err = $('#form-error');
+  const showErr = (m) => { err.textContent = m; err.hidden = false; };
+  err.hidden = true;
+  const name = $('#name').value.trim();
+  const email = $('#email').value.trim();
+  if (cart.size === 0) return showErr(t('emptyCart'));
+  if (name.length < 2) return showErr(t('nameErr'));
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return showErr(t('emailErr'));
+  const btn = $('#submit-btn');
+  btn.disabled = true; btn.textContent = t('sending');
+  try {
+    const r = await fetch('/api/order', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name, email,
+        items: [...cart].map((id) => ({ id, qty: 1 })),
+        website_url: $('#website_url').value,
+      }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok) return showErr(data.error || t('netErr'));
+    const box = $('#order-result');
+    box.hidden = false;
+    box.innerHTML =
+      '<h3>✅ ' + esc(t('thanks') + data.reference) + '</h3>' +
+      '<p>' + esc(data.emailed ? t('emailed') : t('notEmailed')) + '</p>' +
+      '<p><strong>' + esc(t('total')) + esc(lang === 'en' ? '$' + Number(data.total).toFixed(2) : data.totalFormatted) + ' CAD</strong></p>' +
+      '<p>' + esc(t('interacTo')) + '<strong>' + esc(data.payment.to) + '</strong><br>' +
+      esc(t('interacMsg')) + '<strong>' + esc(data.payment.message) + '</strong><br>' +
+      esc(t('autodeposit')) + '</p>' +
+      '<p>' + esc(t('delivery')) + '</p>' +
+      '<p><a class="btn btn-gold" href="' + esc(data.mailto) + '">' + esc(t('mailBtn')) + '</a></p>';
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    showErr(t('netErr'));
+  } finally {
+    btn.disabled = false; btn.textContent = t('submit');
+  }
+});
+
+// --- Promo 📣 ---
+const promoBubble = $('#promo-bubble');
+$('#promo-btn').addEventListener('click', () => {
+  const open = promoBubble.hidden;
+  promoBubble.hidden = !open;
+  $('#promo-btn').setAttribute('aria-expanded', String(open));
+});
+$('#promo-close').addEventListener('click', () => { promoBubble.hidden = true; });
+$('#promo-cta').addEventListener('click', () => { promoBubble.hidden = true; });
+
+// --- Chat 💬 (robot, site context only) ---
+const chatPanel = $('#chat-panel');
+let chatGreeted = false;
+function addChatMsg(text, who) {
+  const div = document.createElement('div');
+  div.className = 'chat-msg chat-' + who;
+  div.textContent = text;
+  const box = $('#chat-messages');
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  return div;
+}
+$('#chat-btn').addEventListener('click', () => {
+  const open = chatPanel.hidden;
+  chatPanel.hidden = !open;
+  $('#chat-btn').setAttribute('aria-expanded', String(open));
+  if (open && !chatGreeted) { chatGreeted = true; addChatMsg(t('chatGreeting'), 'bot'); }
+  if (open) $('#chat-input').focus();
+});
+$('#chat-close').addEventListener('click', () => { chatPanel.hidden = true; });
+$('#chat-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const input = $('#chat-input');
+  const message = input.value.trim();
+  if (!message) return;
+  input.value = '';
+  addChatMsg(message, 'user');
+  try {
+    const r = await fetch('/api/chat', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message, lang }),
+    });
+    const data = await r.json().catch(() => ({}));
+    addChatMsg(r.ok && data.reply ? data.reply : t('chatError'), 'bot');
+  } catch (e) {
+    addChatMsg(t('chatError'), 'bot');
+  }
+});
+
+applyLang(lang);

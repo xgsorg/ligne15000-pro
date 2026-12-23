@@ -18,7 +18,9 @@
  * scripts/build-content.js from ../digital-pro-content/.
  *
  * Honest copy: formation = narrated slide video lessons FR/EN + written modules
- * (no human presenter/avatar claimed); videos live outside repo/content.enc,
+ * (no human presenter/avatar claimed); the 12 videos (854x480) live inside
+ * videos.enc.part1..4 (chunked AES-256-GCM, range-streamed decrypted in
+ * memory; the parts are read as one concatenated archive),
  * subscriptions are manual monthly Interac (no auto-renewal), delivery
  * happens after King confirms payment, no refund/audit guarantee, and the
  * calculator is an estimate only — not CRA-certified, not tax filing.
@@ -28,6 +30,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
+const { Readable } = require('stream');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -38,6 +41,12 @@ const MAX_BODY_BYTES = 16 * 1024; // 16 KB
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL ||
   'https://ligne15000-pro-production.up.railway.app').replace(/\/+$/, '');
 const CONTENT_ENC_PATH = path.join(__dirname, 'content.enc');
+const VIDEOS_ENC_PATH = path.join(__dirname, 'videos.enc');
+// Deployed form: the archive is split into 4 parts (< 20 MB each for
+// upload limits) and read as one concatenated file. A single videos.enc
+// (local rebuild before splitting) is still accepted as a fallback.
+const VIDEOS_PART_PATHS = [1, 2, 3, 4].map(
+  (n) => path.join(__dirname, 'videos.enc.part' + n));
 const DAY = 24 * 3600 * 1000;
 
 // Authoritative catalogue. Prices in CAD, taxes included.
@@ -429,6 +438,146 @@ function courseModules() {
     .map((k) => ({ n: Number(k.match(/\d+/)[0]), key: k }));
 }
 
+// --- Encrypted video archive (videos.enc.part1..4) -------------------------
+// Built by scripts/build-videos.js: "PROV1" | uint32BE header length |
+// header JSON | chunk data. Each 256 KiB plaintext chunk is AES-256-GCM
+// encrypted separately (16-byte tag appended), so a Range request decrypts
+// only the chunks it covers — no plaintext video ever touches disk.
+// Nonce = per-file IV with last 4 bytes XORed with the chunk index;
+// AAD = "<name>:<index>"; key = HKDF(PRO_SECRET, info "videos").
+let videosLayoutCache; // undefined = not tried, null = unavailable
+/** Part layout of the concatenated archive: [{ path, size, start }]. */
+function videosLayout() {
+  if (videosLayoutCache !== undefined) return videosLayoutCache;
+  try {
+    const paths = fs.existsSync(VIDEOS_ENC_PATH) ? [VIDEOS_ENC_PATH] : VIDEOS_PART_PATHS;
+    let start = 0;
+    const parts = paths.map((partPath) => {
+      const size = fs.statSync(partPath).size;
+      if (!Number.isSafeInteger(size) || size <= 0) throw new Error('partie vidéo invalide');
+      const part = { path: partPath, size, start };
+      start += size;
+      return part;
+    });
+    videosLayoutCache = { parts, total: start };
+  } catch { videosLayoutCache = null; }
+  return videosLayoutCache;
+}
+/** Read [position, position+length) of the concatenated archive (sync). */
+function readVideosSync(buffer, offset, length, position) {
+  const layout = videosLayout();
+  if (!layout || position < 0 || position + length > layout.total) return 0;
+  let done = 0;
+  while (done < length) {
+    const pos = position + done;
+    const part = layout.parts.find((pt) => pos >= pt.start && pos < pt.start + pt.size);
+    if (!part) break;
+    const want = Math.min(length - done, part.start + part.size - pos);
+    const fd = fs.openSync(part.path, 'r');
+    let got;
+    try { got = fs.readSync(fd, buffer, offset + done, want, pos - part.start); }
+    finally { fs.closeSync(fd); }
+    if (got <= 0) break;
+    done += got;
+  }
+  return done;
+}
+/** Read [position, position+length) of the concatenated archive (async). */
+async function readVideos(buffer, offset, length, position) {
+  const layout = videosLayout();
+  if (!layout || position < 0 || position + length > layout.total) return 0;
+  let done = 0;
+  while (done < length) {
+    const pos = position + done;
+    const part = layout.parts.find((pt) => pos >= pt.start && pos < pt.start + pt.size);
+    if (!part) break;
+    const want = Math.min(length - done, part.start + part.size - pos);
+    const fh = await fs.promises.open(part.path, 'r');
+    let bytesRead;
+    try {
+      ({ bytesRead } = await fh.read(buffer, offset + done, want, pos - part.start));
+    } finally { await fh.close().catch(() => {}); }
+    if (bytesRead <= 0) break;
+    done += bytesRead;
+  }
+  return done;
+}
+let videosCache; // undefined = not tried, null = unavailable
+function loadVideos() {
+  if (videosCache !== undefined) return videosCache;
+  try {
+    if (!masterSecret()) throw new Error('secret absent');
+    const layout = videosLayout();
+    if (!layout) throw new Error('archive vidéo absente');
+    const head = Buffer.alloc(9);
+    if (readVideosSync(head, 0, 9, 0) !== 9 || head.subarray(0, 5).toString() !== 'PROV1') {
+      throw new Error('archive vidéo invalide');
+    }
+    const headerLen = head.readUInt32BE(5);
+    if (headerLen < 2 || headerLen > 1024 * 1024) throw new Error('en-tête vidéo invalide');
+    const headerBuf = Buffer.alloc(headerLen);
+    if (readVideosSync(headerBuf, 0, headerLen, 9) !== headerLen) throw new Error('en-tête vidéo tronqué');
+    const header = JSON.parse(headerBuf.toString('utf8'));
+    if (header.version !== 1 || !header.files || typeof header.files !== 'object' ||
+        !Number.isSafeInteger(header.chunkSize) || header.chunkSize <= 0 ||
+        !Number.isSafeInteger(header.tagBytes) || header.tagBytes <= 0) {
+      throw new Error('en-tête vidéo invalide');
+    }
+    // Every entry's stored bytes must fit inside the concatenated parts,
+    // so a missing/truncated part fails closed instead of mid-stream.
+    for (const entry of Object.values(header.files)) {
+      if (!entry || !Number.isSafeInteger(entry.size) || entry.size <= 0 ||
+          !Number.isSafeInteger(entry.offset) || entry.offset < 9 + headerLen ||
+          !Number.isSafeInteger(entry.chunks) || entry.chunks <= 0 ||
+          entry.offset + entry.size + entry.chunks * header.tagBytes > layout.total) {
+        throw new Error('archive vidéo tronquée');
+      }
+    }
+    videosCache = header;
+  } catch { videosCache = null; }
+  return videosCache;
+}
+function videoEntry(n, lang) {
+  if (!Number.isInteger(n) || n < 1 || n > 6 || (lang !== 'fr' && lang !== 'en')) return null;
+  const header = loadVideos();
+  if (!header) return null;
+  const name = 'module-' + n + '-' + lang + '.mp4';
+  const entry = header.files[name];
+  if (!entry || !Number.isSafeInteger(entry.size) || entry.size <= 0 ||
+      !Number.isSafeInteger(entry.offset) || !Number.isSafeInteger(entry.chunks)) return null;
+  return { name, ...entry, chunkSize: header.chunkSize, tagBytes: header.tagBytes };
+}
+function videosConfigured() {
+  const header = loadVideos();
+  return !!header && Object.keys(header.files).length >= 12;
+}
+/** Async generator yielding decrypted plaintext bytes [start, end]. */
+async function* decryptedVideoRange(entry, start, end) {
+  const key = deriveKey('videos');
+  const iv = Buffer.from(entry.iv, 'base64');
+  const firstChunk = Math.floor(start / entry.chunkSize);
+  const lastChunk = Math.floor(end / entry.chunkSize);
+  {
+    for (let i = firstChunk; i <= lastChunk; i++) {
+      const plainLen = Math.min(entry.chunkSize, entry.size - i * entry.chunkSize);
+      const stored = Buffer.alloc(plainLen + entry.tagBytes);
+      const pos = entry.offset + i * (entry.chunkSize + entry.tagBytes);
+      // A stored chunk may straddle a part boundary: readVideos stitches it.
+      const bytesRead = await readVideos(stored, 0, stored.length, pos);
+      if (bytesRead !== stored.length) throw new Error('chunk vidéo tronqué');
+      const nonce = Buffer.from(iv);
+      nonce.writeUInt32BE((nonce.readUInt32BE(8) ^ i) >>> 0, 8);
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, nonce);
+      decipher.setAAD(Buffer.from(entry.name + ':' + i));
+      decipher.setAuthTag(stored.subarray(plainLen));
+      const plain = Buffer.concat([decipher.update(stored.subarray(0, plainLen)), decipher.final()]);
+      const from = i === firstChunk ? start - i * entry.chunkSize : 0;
+      const to = i === lastChunk ? end - i * entry.chunkSize + 1 : plainLen;
+      yield plain.subarray(from, to);
+    }
+  }
+}
+
 // --- Order -----------------------------------------------------------------
 function validateOrder(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { error: 'Requête invalide.' };
@@ -586,10 +735,14 @@ function handleOrder(req, res) {
 // --- Server-rendered pages (release / member / calculator / course) -------
 const VIDEO_DIR = process.env.VIDEO_DIR || path.join(__dirname, 'videos-private');
 function videoFile(n, lang) {
+  // Plain-file fallback only (videos.enc.part1..4 is the primary source).
   // Whitelist only: module-1..6-fr|en.mp4 — never user-controlled paths.
   if (!Number.isInteger(n) || n < 1 || n > 6 || (lang !== 'fr' && lang !== 'en')) return null;
   const p = path.join(VIDEO_DIR, 'module-' + n + '-' + lang + '.mp4');
   try { return fs.statSync(p).isFile() ? p : null; } catch { return null; }
+}
+function videoAvailable(n, lang) {
+  return !!videoEntry(n, lang) || !!videoFile(n, lang);
 }
 function simplePage(title, inner, status) {
   return {
@@ -1008,11 +1161,11 @@ function handleCalcApi(req, res) {
 }
 
 // --- Course: narrated video lessons FR/EN + written modules ----------------
-// Videos are large MP4s kept OUTSIDE the public repo and OUTSIDE content.enc:
-// served token-protected (Range supported) from env VIDEO_DIR or
-// ./videos-private/ (Railway volume / private storage in production).
-// Written modules come from the encrypted archive. Honest copy: narrated
-// slide lessons — no human presenter/avatar is claimed.
+// Videos (854x480) live inside videos.enc.part1..4 (chunked AES-256-GCM,
+// safe to commit): served token-protected with Range support, decrypting only the
+// chunks each request covers. Plain files in VIDEO_DIR / videos-private/
+// remain a fallback. Written modules come from content.enc. Honest copy:
+// narrated slide lessons — no human presenter/avatar is claimed.
 function coursAccess(token) {
   const payload = verifyToken(token || '', 'access');
   return payload && payload.s.includes('cours') ? payload : null;
@@ -1028,7 +1181,7 @@ function handleCoursIndex(req, res, url) {
   const byN = new Map(modules.map((m) => [m.n, m]));
   const blocks = [];
   for (let n = 1; n <= 6; n++) {
-    const hasVideo = !!videoFile(n, lang);
+    const hasVideo = videoAvailable(n, lang);
     const hasWritten = byN.has(n);
     blocks.push('<h2>Module ' + n + '</h2>' +
       (hasVideo
@@ -1072,35 +1225,41 @@ function handleCoursModule(req, res, url, n) {
 function handleVideo(req, res, url, n, lang) {
   const token = url.searchParams.get('token') || '';
   if (!coursAccess(token)) return invalidLinkPage(res, 'vidéo de la formation');
-  const file = videoFile(n, lang);
-  if (!file) {
+  const entry = videoEntry(n, lang);
+  const file = entry ? null : videoFile(n, lang);
+  if (!entry && !file) {
     return sendSimplePage(res, simplePage('Vidéo en préparation',
       '<h1>🎬 Vidéo en préparation</h1><p>Cette leçon vidéo arrive bientôt. Le module écrit est disponible sur la page de la formation.</p>', 404));
   }
-  const size = fs.statSync(file).size;
+  const size = entry ? entry.size : fs.statSync(file).size;
   const headers = {
     ...securityHeaders(), 'Content-Type': 'video/mp4',
     'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store',
   };
+  let start = 0, end = size - 1, partial = false;
   const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
   if (range && (range[1] || range[2])) {
-    let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
-    let end = range[1] && range[2] ? Number(range[2]) : size - 1;
+    start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    end = range[1] && range[2] ? Number(range[2]) : size - 1;
     if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) {
       res.writeHead(416, { ...headers, 'Content-Range': 'bytes */' + size });
       return res.end();
     }
     end = Math.min(end, size - 1);
-    res.writeHead(206, {
-      ...headers, 'Content-Range': 'bytes ' + start + '-' + end + '/' + size,
-      'Content-Length': end - start + 1,
-    });
-    if (req.method === 'HEAD') return res.end();
-    return fs.createReadStream(file, { start, end }).pipe(res);
+    partial = true;
   }
-  res.writeHead(200, { ...headers, 'Content-Length': size });
+  res.writeHead(partial ? 206 : 200, {
+    ...headers,
+    ...(partial ? { 'Content-Range': 'bytes ' + start + '-' + end + '/' + size } : {}),
+    'Content-Length': end - start + 1,
+  });
   if (req.method === 'HEAD') return res.end();
-  return fs.createReadStream(file).pipe(res);
+  const stream = entry
+    ? Readable.from(decryptedVideoRange(entry, start, end))
+    : fs.createReadStream(file, { start, end });
+  stream.on('error', () => res.destroy());
+  res.on('close', () => stream.destroy());
+  return stream.pipe(res);
 }
 
 // --- Chat robot (stateless, LIGNE 15000 PRO context ONLY) -------------------
@@ -1309,6 +1468,8 @@ const server = http.createServer((req, res) => {
       ok: true, storage: 'email_only', orders_stored: false,
       email_configured: emailjsConfigured(), chat: true,
       release_configured: releaseConfigured(), content_placeholder: placeholder,
+      videos_configured: videosConfigured(),
+      videos_count: loadVideos() ? Object.keys(loadVideos().files).length : 0,
     });
   }
   if (pathname === '/api/products') {
@@ -1402,4 +1563,6 @@ module.exports = {
   server, PRODUCTS, EXCEL_IDS, LETTRES_IDS, ITEM_FILES, entitlementsFor, tierScope,
   validateOrder, buildOrderResponse, formatCAD, chatReply, emailjsConfigured,
   signToken, verifyToken, releaseConfigured, estimateTax, buildClientLinks,
+  loadVideos, videoEntry, videosConfigured, decryptedVideoRange,
+  videosLayout, readVideosSync, readVideos,
 };

@@ -56,7 +56,7 @@ n'est envoyé à l'ARC/Revenu Québec.
    `GET /video/module-N-fr|en.mp4?token=` sert la vidéo protégée par token
    avec support **Range** (206). Vidéo absente → « vidéo en préparation ».
 
-## Contenu payant : `content.enc` + vidéos privées
+## Contenu payant : `content.enc` + `videos.enc`
 
 - Les fichiers Excel/lettres/cours écrit vivent **uniquement** dans
   `content.enc` : archive **AES-256-GCM** (clé HKDF dérivée de `PRO_SECRET`),
@@ -67,12 +67,18 @@ n'est envoyé à l'ARC/Revenu Québec.
   « REBUILD NÉCESSAIRE » ; `/health` expose `content_placeholder`.
   **Rebuild obligatoire** quand le contenu réel est prêt, avant de vendre :
   `node scripts/build-content.js`, puis commit `content.enc` + redéployer.
-- Les **vidéos** (`module-1..6-fr.mp4` / `-en.mp4`, 12 MP4) sont trop grosses
-  pour le repo et pour `content.enc` : servies depuis `VIDEO_DIR` ou
-  `./videos-private/` (gitignoré). En production : **volume Railway** (ou
-  stockage privé) monté p. ex. sur `/data/videos`, uploader les 12 MP4 là,
-  variable `VIDEO_DIR=/data/videos`. Ne jamais mettre les MP4 dans `public/`
-  ni dans le repo.
+- Les **vidéos** (`module-1..6-fr.mp4` / `-en.mp4`, 12 MP4) vivent dans
+  `videos.enc` : compressées **854x480** (12 fps, x264 CRF 28 plafonné
+  80 kbit/s, AAC mono 36 kbit/s, sous-titres conservés, texte des
+  diapositives lisible) puis chiffrées **AES-256-GCM par chunk de 256 Kio**
+  (clé HKDF dérivée de `PRO_SECRET`), total cible **< 80 Mo**. Sûr à
+  commiter dans le repo public. `scripts/build-videos.js` encode depuis
+  `../digital-pro-content/videos/` (intermédiaires 480p dans
+  `../digital-pro-content/videos-480/`, hors repo) et écrit `videos.enc`.
+  Le serveur déchiffre en mémoire **seulement les chunks couverts par la
+  requête Range** (streaming/seek 206, aucun MP4 en clair sur le disque).
+  Repli : MP4 en clair dans `VIDEO_DIR` / `./videos-private/` (gitignoré).
+  Ne jamais mettre les MP4 en clair dans `public/` ni dans le repo.
 - Secret : `.pro-secret.local` en local (chmod 600, gitignoré, **jamais
   reporté ni commité**) ; en production, variable Railway `PRO_SECRET` =
   contenu de ce fichier. Le serveur retombe sur le fichier local seulement
@@ -94,8 +100,7 @@ release_configured, content_placeholder}`.
 Voir `.env.example`. Requises en prod : `PRO_SECRET`, `EMAILJS_PUBLIC_KEY`,
 `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID` (mêmes valeurs que
 LIGNE 15000 / REMBOURSÉ, template `{{subject}}` / `{{{html_message}}}` /
-`{{to_email}}` / `{{reply_to}}`), `PUBLIC_BASE_URL` (URL Railway réelle),
-`VIDEO_DIR` (volume). Optionnelles : `EMAILJS_PRIVATE_KEY`, `INTERAC_EMAIL`,
+`{{to_email}}` / `{{reply_to}}`), `PUBLIC_BASE_URL` (URL Railway réelle). Optionnelles : `EMAILJS_PRIVATE_KEY`, `INTERAC_EMAIL`, `VIDEO_DIR` (repli MP4 en clair),
 `PORT` (fourni par Railway).
 
 ## Déploiement (à faire par le parent/King — non déployé ici)
@@ -109,15 +114,17 @@ LIGNE 15000 / REMBOURSÉ, template `{{subject}}` / `{{{html_message}}}` /
 3. Railway : nouveau service depuis le repo, variables ci-dessus
    (`PRO_SECRET` depuis `.pro-secret.local`, `EMAILJS_*` mêmes références
    que les autres sites, `PUBLIC_BASE_URL` = URL du service).
-4. Railway : ajouter un **volume**, le monter (ex. `/data`), uploader les
-   12 MP4 dans `/data/videos`, `VIDEO_DIR=/data/videos`.
+4. Vidéos : `node scripts/build-videos.js` (encode 854x480 + chiffre),
+   commiter `videos.enc` avec le code — aucun volume requis.
 5. Vérifier `/health` (`release_configured:true`, `email_configured:true`,
-   `content_placeholder:false`), passer une vraie commande test, payer,
-   cliquer Release docs, tester téléchargement/calculateur/formation/vidéo.
+   `content_placeholder:false`, `videos_configured:true`, `videos_count:12`),
+   passer une vraie commande test, payer, cliquer Release docs, tester
+   téléchargement/calculateur/formation/vidéo (lecture + seek).
 
 ## Lancer en local
 
 ```sh
 node scripts/build-content.js   # construit content.enc (placeholders si contenu incomplet)
+node scripts/build-videos.js    # encode 854x480 + construit videos.enc (--skip-encode pour re-chiffrer seulement)
 node server.js                  # http://localhost:3000
 ```

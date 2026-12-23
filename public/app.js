@@ -1,5 +1,5 @@
 'use strict';
-/* LIGNE 15000 PRO front-end: cart, order form, FR/EN toggle, promo, chat.
+/* TEMPRO front-end: cart, order form, FR/EN toggle, promo, chat.
    No inline scripts/styles (CSP 'self'). Prices here are display-only;
    the server always recomputes totals. */
 const PRODUCTS = {
@@ -67,7 +67,7 @@ const I18N_EN = {
   faq6a: 'Yes, all prices are CAD, taxes included. No guarantee of a refund or of not being audited: these are tools and general information, not personalized tax advice.',
   faq7q: 'What if I received nothing?',
   faq7a: 'Check your spam folder, then write to <strong>ligne15000@outlook.com</strong> with your order reference.',
-  footerTagline: '<strong>LIGNE 15000 PRO</strong> — Digital tax tools, Québec & federal.',
+  footerTagline: '<strong>TEMPRO</strong> — Digital tax tools, Québec & federal.',
   footerContact: 'Orders and support: <a href="mailto:ligne15000@outlook.com">ligne15000@outlook.com</a>',
   footerDisclaimer: 'Important: general information only, not personalized tax, accounting or legal advice. The calculator gives an estimate and is not CRA-certified. No guarantee of a refund or of not being audited. Check current rules with the CRA and Revenu Québec, or consult a professional.',
   footerMuted: 'No order is stored on this site. Interac payment, delivery by email after payment is confirmed.',

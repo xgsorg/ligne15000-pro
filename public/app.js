@@ -19,7 +19,25 @@ const PRODUCTS = {
   'abo-pro': { name: 'Abonnement PRO — 1 mois', nameEn: 'PRO Subscription — 1 month', price: 59.99, per: true },
   'abo-premium': { name: 'Abonnement Premium — 1 mois', nameEn: 'Premium Subscription — 1 month', price: 99.99, per: true },
   'bundle-pro': { name: 'Tout-en-un PRO', nameEn: 'PRO All-in-One', price: 499.99 },
+  'usa-guide-w2': { name: 'USA Guide — Maximize Your U.S. Refund: W-2 (PDF)', nameEn: 'USA Guide — Maximize Your U.S. Refund: W-2 (PDF)', price: 49.99, currency: 'USD' },
+  'usa-guide-1099': { name: 'USA Guide — 1099 & Self-Employed Taxes (PDF)', nameEn: 'USA Guide — 1099 & Self-Employed Taxes (PDF)', price: 69.99, currency: 'USD' },
+  'usa-guide-deductions': { name: 'USA Guide — Deductions & Credits Premium (PDF)', nameEn: 'USA Guide — Deductions & Credits Premium (PDF)', price: 59.99, currency: 'USD' },
+  'usa-guide-llc': { name: 'USA Guide — Small Business & LLC Taxes (PDF)', nameEn: 'USA Guide — Small Business & LLC Taxes (PDF)', price: 79.99, currency: 'USD' },
+  'usa-guide-irs-audit': { name: 'USA Guide — IRS Audit & Notices (PDF)', nameEn: 'USA Guide — IRS Audit & Notices (PDF)', price: 99.99, currency: 'USD' },
+  'usa-guide-audit-protection': { name: 'USA Guide — Audit Protection When Filing (PDF)', nameEn: 'USA Guide — Audit Protection When Filing (PDF)', price: 129.99, currency: 'USD' },
+  'usa-bundle-guides': { name: 'USA Premium Bundle — All 6 U.S. Guides', nameEn: 'USA Premium Bundle — All 6 U.S. Guides', price: 299.99, currency: 'USD' },
+  'calculateur-usa': { name: 'USA Refund Calculator PRO (30 days)', nameEn: 'USA Refund Calculator PRO (30 days)', price: 49.99, currency: 'USD' },
+  'excel-usa-autonome': { name: 'USA Excel — Self-Employed / Schedule C', nameEn: 'USA Excel — Self-Employed / Schedule C', price: 59.99, currency: 'USD' },
+  'excel-usa-locatif': { name: 'USA Excel — Rental / Schedule E', nameEn: 'USA Excel — Rental / Schedule E', price: 59.99, currency: 'USD' },
+  'excel-usa-budget': { name: 'USA Excel — Budget & Bills', nameEn: 'USA Excel — Budget & Bills', price: 44.99, currency: 'USD' },
+  'excel-usa-estimates': { name: 'USA Excel — Quarterly Estimated Taxes', nameEn: 'USA Excel — Quarterly Estimated Taxes', price: 44.99, currency: 'USD' },
+  'pack-excel-usa': { name: 'USA Excel Pack — All 4 Templates', nameEn: 'USA Excel Pack — All 4 Templates', price: 149.99, currency: 'USD' },
+  'abo-usa-essentiel': { name: 'USA Essential Subscription — 1 month', nameEn: 'USA Essential Subscription — 1 month', price: 29.99, per: true, currency: 'USD' },
+  'abo-usa-pro': { name: 'USA PRO Subscription — 1 month', nameEn: 'USA PRO Subscription — 1 month', price: 59.99, per: true, currency: 'USD' },
+  'abo-usa-premium': { name: 'USA Premium Subscription — 1 month', nameEn: 'USA Premium Subscription — 1 month', price: 99.99, per: true, currency: 'USD' },
+  'bundle-usa-pro': { name: 'USA All-in-One PRO', nameEn: 'USA All-in-One PRO', price: 399.99, currency: 'USD' },
 };
+const productCurrency = (id) => (PRODUCTS[id] && PRODUCTS[id].currency) || 'CAD';
 const I18N_EN = {
   navAria: 'Main navigation', navProducts: 'Products', navHow: 'How it works', navOrder: 'Order', navSignIn: 'Sign in',
   brandSub: 'Digital tax studio', heroEyebrow: 'Digital tax studio · Québec & federal',
@@ -110,6 +128,10 @@ const I18N_EN = {
   'd_abo-essentiel': 'Calculator + letter templates, 30-day member page. Manual Interac payment each month, no automatic renewal.',
   'tag_abo-pro': 'Subscription', 't_abo-pro': 'PRO Subscription',
   'd_abo-pro': 'Calculator + letters + Excel templates, 30-day member page. Manual Interac payment each month, no automatic renewal.',
+  usaTitle: 'USA guides, calculator & Excel templates',
+  usaSub: 'Premium English PDF guides, a USD refund calculator and USA Excel templates. Prices in USD, one currency per order. Pay the CAD equivalent by Interac, or write to us before paying if you cannot send Interac. General information only, not tax advice; no guarantee of a refund or of no IRS audit.',
+  't_bundle-usa-pro': 'USA All-in-One PRO',
+  'd_bundle-usa-pro': 'USA calculator for 1 year + all 6 USA premium guides + all 4 USA Excel templates. One payment, access by email after payment is confirmed.',
   'tag_abo-premium': 'Subscription', 't_abo-premium': 'Premium Subscription',
   'd_abo-premium': 'Everything: calculator + letters + Excel + FR/EN video and written training, 30-day member page. Manual Interac payment each month.',
 };
@@ -130,6 +152,7 @@ const STR = {
     delivery: 'Après confirmation du paiement par King, vos liens d’accès/téléchargement arrivent par courriel. Aucune livraison automatique avant le paiement.',
     chatGreeting: 'Bonjour ! Posez-moi vos questions sur les produits PRO, les prix, le paiement Interac ou la livraison. (Ne transmettez jamais votre NAS ici.)',
     chatError: 'Désolé, je n’ai pas pu répondre. Écrivez-nous à ligne15000@outlook.com.',
+    mixedCurrency: 'Une seule devise par commande : séparez les produits CAD et USA (USD) en deux commandes.',
   },
   en: {
     remove: 'Remove', added: 'Added ✓', add: 'Add to cart', addBundle: 'Add the all-in-one to cart',
@@ -147,6 +170,7 @@ const STR = {
     delivery: 'After King confirms payment, your access/download links arrive by email. No automatic delivery before payment.',
     chatGreeting: 'Hello! Ask me about the PRO products, prices, Interac payment or delivery. (Never share your SIN here.)',
     chatError: 'Sorry, I could not reply. Write to us at ligne15000@outlook.com.',
+    mixedCurrency: 'One currency per order: please place CAD and USA (USD) products in separate orders.',
   },
 };
 let lang = 'fr';
@@ -156,6 +180,8 @@ const $$ = (sel) => [...document.querySelectorAll(sel)];
 const t = (k) => STR[lang][k];
 const productName = (id) => (lang === 'en' ? PRODUCTS[id].nameEn : PRODUCTS[id].name);
 const fmt = (n) => (lang === 'en' ? '$' + n.toFixed(2) : n.toFixed(2).replace('.', ',') + ' $');
+const fmtCur = (n, cur) => (cur === 'USD' ? '$' + n.toFixed(2) : fmt(n));
+const cartCurrency = () => { const ids = [...cart]; return ids.length ? productCurrency(ids[0]) : 'CAD'; };
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
   .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
@@ -164,18 +190,19 @@ const cart = new Set();
 function renderCart() {
   const list = $('#cart-items');
   list.innerHTML = [...cart].map((id) =>
-    '<li><span>' + esc(productName(id)) + '</span><strong>' + fmt(PRODUCTS[id].price) +
+    '<li><span>' + esc(productName(id)) + '</span><strong>' + fmtCur(PRODUCTS[id].price, productCurrency(id)) + ' ' + productCurrency(id) +
     (PRODUCTS[id].per ? (lang === 'en' ? '/month' : '/mois') : '') + '</strong>' +
     '<button type="button" class="remove-item" data-id="' + id + '">' + t('remove') + '</button></li>').join('');
   $('#cart-empty').hidden = cart.size > 0;
   const total = [...cart].reduce((s, id) => s + PRODUCTS[id].price, 0);
-  $('#cart-total').textContent = fmt(total);
+  $('#cart-total').textContent = fmtCur(total, cartCurrency());
+  const curEl = $('#cart-currency'); if (curEl) curEl.textContent = cartCurrency();
   const badge = $('#nav-cart-count');
   badge.textContent = String(cart.size);
   badge.hidden = cart.size === 0;
   $$('.add-to-cart').forEach((btn) => {
     const inCart = cart.has(btn.dataset.id);
-    btn.textContent = inCart ? t('added') : (btn.dataset.id === 'bundle-pro' ? t('addBundle') : t('add'));
+    btn.textContent = inCart ? t('added') : ((btn.dataset.id === 'bundle-pro' || btn.dataset.id === 'bundle-usa-pro') ? t('addBundle') : t('add'));
     btn.classList.toggle('in-cart', inCart);
   });
   $$('.remove-item').forEach((btn) => btn.addEventListener('click', () => {
@@ -183,7 +210,16 @@ function renderCart() {
   }));
 }
 $$('.add-to-cart').forEach((btn) => btn.addEventListener('click', () => {
-  if (cart.has(btn.dataset.id)) cart.delete(btn.dataset.id); else cart.add(btn.dataset.id);
+  const id = btn.dataset.id;
+  if (cart.has(id)) cart.delete(id);
+  else {
+    if (cart.size && productCurrency(id) !== cartCurrency()) {
+      const err = $('#form-error'); err.textContent = t('mixedCurrency'); err.hidden = false;
+      err.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    cart.add(id);
+  }
   renderCart();
 }));
 
@@ -246,7 +282,8 @@ $('#order-form').addEventListener('submit', async (ev) => {
     box.innerHTML =
       '<h3>✅ ' + esc(t('thanks') + data.reference) + '</h3>' +
       '<p>' + esc(data.emailed ? t('emailed') : t('notEmailed')) + '</p>' +
-      '<p><strong>' + esc(t('total')) + esc(lang === 'en' ? '$' + Number(data.total).toFixed(2) : data.totalFormatted) + ' CAD</strong></p>' +
+      '<p><strong>' + esc(t('total')) + esc(data.currency === 'USD' ? '$' + Number(data.total).toFixed(2) : (lang === 'en' ? '$' + Number(data.total).toFixed(2) : data.totalFormatted)) + ' ' + esc(data.currency || 'CAD') + '</strong></p>' +
+      (data.currency === 'USD' ? '<p>USD order: send the CAD equivalent by Interac, or write to ligne15000@outlook.com before paying if you cannot send Interac.</p>' : '') +
       '<p>' + esc(t('interacTo')) + '<strong>' + esc(data.payment.to) + '</strong><br>' +
       esc(t('interacMsg')) + '<strong>' + esc(data.payment.message) + '</strong><br>' +
       esc(t('autodeposit')) + '</p>' +

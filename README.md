@@ -1,0 +1,123 @@
+# LIGNE 15000 PRO
+
+Outils fiscaux numériques (Québec / fédéral) : calculateur de remboursement,
+templates Excel, formation impôts en **vidéos narrées FR/EN + modules écrits**,
+modèles de lettres, abonnements mensuels manuels et bundle tout-en-un.
+Node.js **zéro dépendance** (`server.js` + `public/`), même pattern que
+REMBOURSÉ / LIGNE 15000 : commandes par courriel seulement, aucune base de
+données, aucune commande ni IP conservée, paiement par virement Interac à
+`ligne15000@outlook.com` (dépôt automatique).
+
+## Catalogue (CAD, taxes incluses)
+
+| id | Produit | Prix |
+|---|---|---|
+| `calculateur` | Calculateur remboursement PRO, accès 30 jours, rapport imprimable PDF + envoi email | 49,99 $ |
+| `excel-autonome` / `excel-locatif` | Templates Excel autonome / locatif | 59,99 $ ch. |
+| `excel-budget` / `excel-acomptes` | Templates Excel budget / acomptes | 44,99 $ ch. |
+| `pack-excel` | Les 4 templates Excel | 149,99 $ |
+| `formation` | Formation impôts complète : 6 modules **vidéo narrés FR/EN** (diapositives commentées, pas de présentateur humain) + modules écrits détaillés, accès 365 jours | 199,99 $ |
+| `lettres-arc` / `lettres-rq` / `lettres-employeur` / `lettres-proprio` | Modèles de lettres | 29,99 $ ch. |
+| `pack-lettres` | Les 4 ensembles de lettres | 79,99 $ |
+| `abo-essentiel` | Abonnement Essentiel (calculateur + lettres), 30 jours | 29,99 $/mois |
+| `abo-pro` | Abonnement PRO (calculateur + lettres + Excel), 30 jours | 59,99 $/mois |
+| `abo-premium` | Abonnement Premium (tout + formation), 30 jours | 99,99 $/mois |
+| `bundle-pro` | Tout-en-un PRO (calculateur 1 an + Excel + formation + lettres) | 499,99 $ |
+
+Copie honnête partout : abonnements = **Interac manuel chaque mois**, aucun
+renouvellement automatique ; livraison **après confirmation du paiement par
+King** (bouton Release docs) ; aucune garantie de remboursement ni d'absence
+d'audit ; calculateur = **estimation seulement, pas certifié ARC**, rien
+n'est envoyé à l'ARC/Revenu Québec.
+
+## Flux commande → livraison
+
+1. `POST /api/order` : validation, total calculé **côté serveur**, référence
+   `PRO-XXXXXX`, instructions Interac + lien `mailto:` de secours. Si EmailJS
+   est configuré, la commande part en courriel HTML pro à
+   `ligne15000@outlook.com` (reply-to = client) avec le gros bouton
+   **« ✅ Paiement reçu — Release docs »** — ce lien signé (HMAC, 30 jours,
+   sans mot de passe) n'existe **que** dans le courriel de King, jamais dans
+   la réponse API ni chez le client.
+2. King voit le virement Interac, clique Release docs → page de confirmation
+   `GET /release?token=` → `POST /release/confirm` envoie au client ses
+   liens signés : téléchargements Excel/lettres **14 jours**, calculateur
+   **30 jours** (bundle **365**), formation **365 jours**, page membre
+   d'abonnement **30 jours** (selon le tier). Double-release bloquée en
+   mémoire ; token falsifié/expiré → **403**. Seulement les items achetés.
+3. `GET /download?token=&item=` déchiffre `content.enc` en mémoire et sert
+   le fichier (xlsx/html). `GET /calculateur?token=` + `POST /api/calc`
+   (token vérifié) : estimation 2025 fédéral + Québec (ou autre province,
+   approximation type Ontario étiquetée), rapport imprimable (Ctrl+P → PDF)
+   + envoi du rapport par courriel en option. `GET /membre?token=` : page
+   membre tier-scoped. `GET /cours?token=` : lecteur vidéo HTML5 avec
+   bascule FR/EN (`&lang=en`) + lien module écrit par module ;
+   `GET /cours/module-N?token=` sert le HTML écrit déchiffré ;
+   `GET /video/module-N-fr|en.mp4?token=` sert la vidéo protégée par token
+   avec support **Range** (206). Vidéo absente → « vidéo en préparation ».
+
+## Contenu payant : `content.enc` + vidéos privées
+
+- Les fichiers Excel/lettres/cours écrit vivent **uniquement** dans
+  `content.enc` : archive **AES-256-GCM** (clé HKDF dérivée de `PRO_SECRET`),
+  sûre à commiter dans le repo public — illisible sans le secret.
+- `scripts/build-content.js` la construit depuis `../digital-pro-content/`
+  (`excel/*.xlsx`, `lettres/*.html`, `cours/module-*.html`, noms reconnus de
+  façon tolérante). Fichier manquant → **placeholder étiqueté** + avertissement
+  « REBUILD NÉCESSAIRE » ; `/health` expose `content_placeholder`.
+  **Rebuild obligatoire** quand le contenu réel est prêt, avant de vendre :
+  `node scripts/build-content.js`, puis commit `content.enc` + redéployer.
+- Les **vidéos** (`module-1..6-fr.mp4` / `-en.mp4`, 12 MP4) sont trop grosses
+  pour le repo et pour `content.enc` : servies depuis `VIDEO_DIR` ou
+  `./videos-private/` (gitignoré). En production : **volume Railway** (ou
+  stockage privé) monté p. ex. sur `/data/videos`, uploader les 12 MP4 là,
+  variable `VIDEO_DIR=/data/videos`. Ne jamais mettre les MP4 dans `public/`
+  ni dans le repo.
+- Secret : `.pro-secret.local` en local (chmod 600, gitignoré, **jamais
+  reporté ni commité**) ; en production, variable Railway `PRO_SECRET` =
+  contenu de ce fichier. Le serveur retombe sur le fichier local seulement
+  si la variable est absente (tests locaux).
+
+## Sécurité
+
+En-têtes CSP/HSTS/etc., rate-limit sur IP **hashée HMAC** (aucune IP stockée
+ni loggée), honeypot, blocage de patterns d'attaque et de chemins sondes
+(`.env`, `wp-admin`…), blocage 30 min après abus, alerte intrusion par
+courriel à King (type + compte seulement, max 1/h) ou log. Chat robot 💬
+strictement limité au contexte du site (produits/prix/Interac/livraison),
+promo 📣, bascule FR/EN. `GET /health` →
+`{ok, storage:"email_only", orders_stored:false, email_configured, chat,
+release_configured, content_placeholder}`.
+
+## Variables d'environnement (Railway)
+
+Voir `.env.example`. Requises en prod : `PRO_SECRET`, `EMAILJS_PUBLIC_KEY`,
+`EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID` (mêmes valeurs que
+LIGNE 15000 / REMBOURSÉ, template `{{subject}}` / `{{{html_message}}}` /
+`{{to_email}}` / `{{reply_to}}`), `PUBLIC_BASE_URL` (URL Railway réelle),
+`VIDEO_DIR` (volume). Optionnelles : `EMAILJS_PRIVATE_KEY`, `INTERAC_EMAIL`,
+`PORT` (fourni par Railway).
+
+## Déploiement (à faire par le parent/King — non déployé ici)
+
+1. Rebuild contenu : `node scripts/build-content.js` une fois
+   `digital-pro-content` complet (lettres + cours écrit) — vérifier
+   « Aucun placeholder ».
+2. Créer le repo GitHub `xgsorg/ligne15000-pro`, pousser ce dossier
+   (`.pro-secret.local` et `videos-private/` sont gitignorés — vérifier
+   qu'ils n'y sont pas).
+3. Railway : nouveau service depuis le repo, variables ci-dessus
+   (`PRO_SECRET` depuis `.pro-secret.local`, `EMAILJS_*` mêmes références
+   que les autres sites, `PUBLIC_BASE_URL` = URL du service).
+4. Railway : ajouter un **volume**, le monter (ex. `/data`), uploader les
+   12 MP4 dans `/data/videos`, `VIDEO_DIR=/data/videos`.
+5. Vérifier `/health` (`release_configured:true`, `email_configured:true`,
+   `content_placeholder:false`), passer une vraie commande test, payer,
+   cliquer Release docs, tester téléchargement/calculateur/formation/vidéo.
+
+## Lancer en local
+
+```sh
+node scripts/build-content.js   # construit content.enc (placeholders si contenu incomplet)
+node server.js                  # http://localhost:3000
+```

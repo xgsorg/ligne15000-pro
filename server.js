@@ -1,0 +1,1405 @@
+'use strict';
+/**
+ * LIGNE 15000 PRO — outils fiscaux numériques (Québec / fédéral)
+ * Plain Node.js http server, zero external dependencies.
+ *
+ * Order model: email-only. NO database, NO order storage, NO IP logging.
+ * POST /api/order validates, computes the total server-side, generates a
+ * PRO-XXXXXX reference, emails the order to the owner via EmailJS when
+ * configured (failure never fails the order) and always returns Interac
+ * e-Transfer instructions plus a prefilled mailto: fallback link.
+ *
+ * Delivery is manual: the owner email ONLY carries a signed "Release docs"
+ * link (HMAC, 30 days, no password). King clicks it after seeing the
+ * Interac payment; the client then receives signed links (downloads 14 d,
+ * calculator 30 d / bundle 365 d, course 365 d, subscription member page
+ * 30 d tier-scoped). Paid files live ONLY inside content.enc
+ * (AES-256-GCM, key derived from env PRO_SECRET) built by
+ * scripts/build-content.js from ../digital-pro-content/.
+ *
+ * Honest copy: formation = narrated slide video lessons FR/EN + written modules
+ * (no human presenter/avatar claimed); videos live outside repo/content.enc,
+ * subscriptions are manual monthly Interac (no auto-renewal), delivery
+ * happens after King confirms payment, no refund/audit guarantee, and the
+ * calculator is an estimate only — not CRA-certified, not tax filing.
+ */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const zlib = require('zlib');
+
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const INTERAC_EMAIL = process.env.INTERAC_EMAIL || 'ligne15000@outlook.com';
+const OWNER_EMAIL = 'ligne15000@outlook.com'; // order + security-alert recipient
+const MAX_BODY_BYTES = 16 * 1024; // 16 KB
+const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL ||
+  'https://ligne15000-pro-production.up.railway.app').replace(/\/+$/, '');
+const CONTENT_ENC_PATH = path.join(__dirname, 'content.enc');
+const DAY = 24 * 3600 * 1000;
+
+// Authoritative catalogue. Prices in CAD, taxes included.
+// The client never sets prices — totals are always computed here.
+const PRODUCTS = {
+  'calculateur': { id: 'calculateur', name: 'Calculateur remboursement PRO (accès 30 jours)', nameEn: 'PRO Refund Calculator (30-day access)', priceCents: 4999, kind: 'calculateur' },
+  'excel-autonome': { id: 'excel-autonome', name: 'Template Excel — Travailleur autonome', nameEn: 'Excel Template — Self-Employed', priceCents: 5999, kind: 'excel' },
+  'excel-locatif': { id: 'excel-locatif', name: 'Template Excel — Revenus locatifs', nameEn: 'Excel Template — Rental Income', priceCents: 5999, kind: 'excel' },
+  'excel-budget': { id: 'excel-budget', name: 'Template Excel — Budget et suivi des dépenses', nameEn: 'Excel Template — Budget & Expense Tracker', priceCents: 4499, kind: 'excel' },
+  'excel-acomptes': { id: 'excel-acomptes', name: 'Template Excel — Acomptes provisionnels', nameEn: 'Excel Template — Tax Instalments', priceCents: 4499, kind: 'excel' },
+  'pack-excel': { id: 'pack-excel', name: 'Pack Excel — Les 4 templates', nameEn: 'Excel Pack — All 4 Templates', priceCents: 14999, kind: 'pack' },
+  'formation': { id: 'formation', name: 'Formation impôts complète (6 modules vidéo narrés FR/EN + modules écrits)', nameEn: 'Complete Tax Training (6 narrated video modules FR/EN + written modules)', priceCents: 19999, kind: 'formation' },
+  'lettres-arc': { id: 'lettres-arc', name: 'Modèles de lettres — ARC (Agence du revenu du Canada)', nameEn: 'Letter Templates — CRA', priceCents: 2999, kind: 'lettres' },
+  'lettres-rq': { id: 'lettres-rq', name: 'Modèles de lettres — Revenu Québec', nameEn: 'Letter Templates — Revenu Québec', priceCents: 2999, kind: 'lettres' },
+  'lettres-employeur': { id: 'lettres-employeur', name: 'Modèles de lettres — Employeur', nameEn: 'Letter Templates — Employer', priceCents: 2999, kind: 'lettres' },
+  'lettres-proprio': { id: 'lettres-proprio', name: 'Modèles de lettres — Propriétaire / locataire', nameEn: 'Letter Templates — Landlord / Tenant', priceCents: 2999, kind: 'lettres' },
+  'pack-lettres': { id: 'pack-lettres', name: 'Pack lettres — Les 4 ensembles de modèles', nameEn: 'Letter Pack — All 4 Template Sets', priceCents: 7999, kind: 'pack' },
+  'abo-essentiel': { id: 'abo-essentiel', name: 'Abonnement Essentiel (calculateur + lettres) — 1 mois', nameEn: 'Essential Subscription (calculator + letters) — 1 month', priceCents: 2999, kind: 'abonnement', tier: 'essentiel', recurring: 'mois' },
+  'abo-pro': { id: 'abo-pro', name: 'Abonnement PRO (calculateur + lettres + Excel) — 1 mois', nameEn: 'PRO Subscription (calculator + letters + Excel) — 1 month', priceCents: 5999, kind: 'abonnement', tier: 'pro', recurring: 'mois' },
+  'abo-premium': { id: 'abo-premium', name: 'Abonnement Premium (tout + formation) — 1 mois', nameEn: 'Premium Subscription (everything + training) — 1 month', priceCents: 9999, kind: 'abonnement', tier: 'premium', recurring: 'mois' },
+  'bundle-pro': { id: 'bundle-pro', name: 'Tout-en-un PRO (calculateur 1 an + Excel + formation + lettres)', nameEn: 'PRO All-in-One (calculator 1 year + Excel + training + letters)', priceCents: 49999, kind: 'bundle' },
+};
+const EXCEL_IDS = ['excel-autonome', 'excel-locatif', 'excel-budget', 'excel-acomptes'];
+const LETTRES_IDS = ['lettres-arc', 'lettres-rq', 'lettres-employeur', 'lettres-proprio'];
+const TIER_RANK = { essentiel: 1, pro: 2, premium: 3 };
+// Subscription scope per tier (member page, 30 days, manual monthly Interac).
+function tierScope(tier) {
+  const scope = ['calc', ...LETTRES_IDS];
+  if (TIER_RANK[tier] >= 2) scope.push(...EXCEL_IDS);
+  if (TIER_RANK[tier] >= 3) scope.push('cours');
+  return scope;
+}
+/**
+ * What a set of purchased product ids entitles the client to.
+ * downloads: file item ids (excel/lettres) delivered with 14-day links.
+ * calcDays / coursDays: standalone access durations (0 = none).
+ * tier: highest subscription tier bought (member page 30 d), or null.
+ */
+function entitlementsFor(ids) {
+  const downloads = new Set();
+  let calcDays = 0, coursDays = 0, tier = null;
+  for (const id of ids || []) {
+    if (id === 'calculateur') calcDays = Math.max(calcDays, 30);
+    else if (EXCEL_IDS.includes(id) || LETTRES_IDS.includes(id)) downloads.add(id);
+    else if (id === 'pack-excel') EXCEL_IDS.forEach((x) => downloads.add(x));
+    else if (id === 'pack-lettres') LETTRES_IDS.forEach((x) => downloads.add(x));
+    else if (id === 'formation') coursDays = Math.max(coursDays, 365);
+    else if (id === 'bundle-pro') {
+      calcDays = Math.max(calcDays, 365);
+      coursDays = Math.max(coursDays, 365);
+      [...EXCEL_IDS, ...LETTRES_IDS].forEach((x) => downloads.add(x));
+    } else if (PRODUCTS[id] && PRODUCTS[id].tier) {
+      const t = PRODUCTS[id].tier;
+      if (!tier || TIER_RANK[t] > TIER_RANK[tier]) tier = t;
+    }
+  }
+  return { downloads: [...downloads], calcDays, coursDays, tier };
+}
+
+// Downloadable item -> file inside content.enc. Canonical names first,
+// then a tolerant match so real content filenames (excel/*.xlsx,
+// lettres/*.html) work whatever the exact naming is.
+const ITEM_FILES = {
+  'excel-autonome': { canonical: 'excel/excel-autonome.xlsx', dir: 'excel/', ext: '.xlsx', match: /autonom/ },
+  'excel-locatif': { canonical: 'excel/excel-locatif.xlsx', dir: 'excel/', ext: '.xlsx', match: /locat/ },
+  'excel-budget': { canonical: 'excel/excel-budget.xlsx', dir: 'excel/', ext: '.xlsx', match: /budget/ },
+  'excel-acomptes': { canonical: 'excel/excel-acomptes.xlsx', dir: '.xlsx', ext: '.xlsx', match: /acompte/ },
+  'lettres-arc': { canonical: 'lettres/lettres-arc.html', dir: 'lettres/', ext: '.html', match: /(^|[^a-z])arc([^a-z]|$)|agence|canada/ },
+  'lettres-rq': { canonical: 'lettres/lettres-rq.html', dir: 'lettres/', ext: '.html', match: /(^|[^a-z])rq([^a-z]|$)|revenu.?quebec/ },
+  'lettres-employeur': { canonical: 'lettres/lettres-employeur.html', dir: 'lettres/', ext: '.html', match: /employeur|employer/ },
+  'lettres-proprio': { canonical: 'lettres/lettres-proprio.html', dir: 'lettres/', ext: '.html', match: /proprio|proprietaire|locataire|landlord|tenant/ },
+};
+ITEM_FILES['excel-acomptes'].dir = 'excel/';
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
+};
+function securityHeaders() {
+  return {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+    'Content-Security-Policy':
+      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+      "font-src 'self'; connect-src 'self'; form-action 'self' mailto:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; worker-src 'none'",
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'X-Permitted-Cross-Domain-Policies': 'none',
+  };
+}
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+function escapeHtml(v) {
+  return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function formatCAD(cents) { return (cents / 100).toFixed(2).replace('.', ',') + ' $'; }
+function formatMoney(n) {
+  return Number(n || 0).toLocaleString('fr-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
+}
+
+// --- EmailJS (server-side, same pattern as LIGNE 15000 / REMBOURSÉ) -------
+// Env only: EMAILJS_PUBLIC_KEY / EMAILJS_SERVICE_ID / EMAILJS_TEMPLATE_ID
+// (EMAILJS_PRIVATE_KEY optional, sent as accessToken). EMAILJS_API_URL
+// overrides the endpoint (local mock tests). Template must use {{subject}},
+// body {{{html_message}}} (plain fallback {{message}}), To = {{to_email}},
+// Reply-To = {{reply_to}}.
+function emailjsConfigured() {
+  return !!(process.env.EMAILJS_PUBLIC_KEY && process.env.EMAILJS_SERVICE_ID && process.env.EMAILJS_TEMPLATE_ID);
+}
+function buildHtmlEmail(subject, sections) {
+  const renderRows = (rows) => rows.map((row, i) => {
+    const label = row[0], value = row[1], hot = !!row[2];
+    const bg = hot ? '#fdf3d7' : (i % 2 ? '#f4f7fb' : '#ffffff');
+    const valueStyle = hot ? 'color:#7a5b00;font-weight:bold;font-size:16px;' : 'color:#1a2733;';
+    const safeValue = escapeHtml(value || '—').replace(/\n/g, '<br>');
+    if (!label) {
+      return '<tr><td colspan="2" style="padding:10px 14px;background:' + bg + ';border-bottom:1px solid #dde5ee;font-size:14px;line-height:1.5;' + valueStyle + '">' + safeValue + '</td></tr>';
+    }
+    return '<tr><td style="padding:9px 14px;background:' + bg + ';border-bottom:1px solid #dde5ee;width:38%;vertical-align:top;font-size:13px;font-weight:bold;color:#14365e;">' + escapeHtml(label) + '</td>' +
+      '<td style="padding:9px 14px;background:' + bg + ';border-bottom:1px solid #dde5ee;vertical-align:top;font-size:14px;line-height:1.5;word-break:break-word;' + valueStyle + '">' + safeValue + '</td></tr>';
+  }).join('');
+  const body = (sections || []).filter((s) => (s.rows && s.rows.length) || s.raw).map((s) =>
+    '<h2 style="margin:22px 0 0;padding:9px 14px;background:#0a2342;color:#e8c766;font-size:14px;letter-spacing:.4px;text-transform:uppercase;border-radius:8px 8px 0 0;">' + escapeHtml(s.title) + '</h2>' +
+    '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid #dde5ee;border-top:none;">' + renderRows(s.rows || []) + '</table>' + (s.raw || '')
+  ).join('');
+  const when = new Date().toLocaleString('fr-CA', { timeZone: 'America/Toronto', dateStyle: 'full', timeStyle: 'short' });
+  return '<div style="margin:0;padding:24px 12px;background:#eef2f7;font-family:Arial,Helvetica,sans-serif;">' +
+    '<div style="max-width:680px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #d7e1ec;">' +
+    '<div style="background:#0a2342;padding:22px 24px;border-bottom:5px solid #c9a227;">' +
+    '<div style="color:#ffffff;font-size:26px;font-weight:bold;letter-spacing:1px;">LIGNE <span style="color:#e8c766;">15000 PRO</span></div>' +
+    '<div style="color:#cfe2f2;font-size:14px;margin-top:6px;line-height:1.5;">' + escapeHtml(subject) + '</div>' +
+    '<div style="color:#8fb4d4;font-size:12px;margin-top:4px;">Reçu le ' + escapeHtml(when) + ' (heure de Toronto)</div></div>' +
+    '<div style="padding:4px 20px 22px;">' + body + '</div>' +
+    '<div style="padding:14px 24px;background:#f4f7fb;border-top:1px solid #dde5ee;color:#5b7186;font-size:12px;line-height:1.6;">' +
+    'Commande transmise par courriel seulement — rien n\'est conservé sur le site. Répondez à ce courriel pour écrire directement au client.' +
+    '</div></div></div>';
+}
+async function sendEmailJS({ name, email, replyTo, subject, message, htmlMessage, toEmail }) {
+  const validReply = replyTo && EMAIL_RE.test(replyTo) ? replyTo : OWNER_EMAIL;
+  const payload = {
+    service_id: process.env.EMAILJS_SERVICE_ID,
+    template_id: process.env.EMAILJS_TEMPLATE_ID,
+    user_id: process.env.EMAILJS_PUBLIC_KEY,
+    template_params: {
+      name: name || 'LIGNE 15000 PRO',
+      email: email && EMAIL_RE.test(email) ? email : validReply,
+      reply_to: validReply,
+      to_email: toEmail && EMAIL_RE.test(toEmail) ? toEmail : OWNER_EMAIL,
+      time: new Date().toISOString(),
+      subject, message, html_message: htmlMessage,
+    },
+  };
+  if (process.env.EMAILJS_PRIVATE_KEY) payload.accessToken = process.env.EMAILJS_PRIVATE_KEY;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const r = await fetch(process.env.EMAILJS_API_URL || 'https://api.emailjs.com/api/v1.0/email/send', {
+      method: 'POST', signal: ctrl.signal,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!r.ok) throw new Error('EmailJS HTTP ' + r.status);
+  } finally { clearTimeout(timer); }
+}
+
+// --- Security hardening (same model as LIGNE 15000 / REMBOURSÉ) -----------
+// Raw client IPs are NEVER stored, logged or emailed. For rate limiting /
+// intrusion detection only, the address is immediately turned into an HMAC
+// hash with a random per-process salt; only that hash is kept, in memory,
+// for a few minutes, then it expires. Restarting the server wipes it all.
+// Intrusion alerts go by EmailJS to the owner when configured, else log
+// only (event type + count, no IP, no client data, max 1/hour either way).
+const RATE_SALT = crypto.randomBytes(32);
+function clientKey(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((v) => v.trim()).filter(Boolean);
+  const raw = xff.length ? xff[xff.length - 1] : (req.socket && req.socket.remoteAddress) || 'unknown';
+  return crypto.createHmac('sha256', RATE_SALT).update(raw).digest('hex');
+}
+const rateBuckets = new Map(), suspiciousByKey = new Map(), blockedUntil = new Map();
+let lastSecurityAlertAt = 0;
+const SECURITY_GENERIC = { ok: false, error: 'Requête refusée pour des raisons de sécurité.' };
+function pruneSecurityMaps() {
+  const now = Date.now();
+  for (const [k, v] of rateBuckets) if (now > v.resetAt) rateBuckets.delete(k);
+  for (const [k, arr] of suspiciousByKey) {
+    const kept = arr.filter((t) => now - t < 10 * 60 * 1000);
+    if (kept.length) suspiciousByKey.set(k, kept); else suspiciousByKey.delete(k);
+  }
+  for (const [k, until] of blockedUntil) if (now > until) blockedUntil.delete(k);
+}
+setInterval(pruneSecurityMaps, 60 * 1000).unref();
+function alertSecurity(type, count) {
+  const now = Date.now();
+  if (now - lastSecurityAlertAt < 60 * 60 * 1000) return; // max 1/hour
+  lastSecurityAlertAt = now;
+  const safeType = String(type || 'unknown').replace(/[^a-z_]/gi, '').slice(0, 40) || 'unknown';
+  const safeCount = Number.isInteger(count) ? count : 0;
+  const logFallback = () => console.warn('LIGNE15000PRO security alert (log-only): type=' + safeType +
+    ' count=' + safeCount + ' at=' + new Date(now).toISOString() + ' block=30min');
+  if (!emailjsConfigured()) return logFallback();
+  const subject = 'Alerte sécurité LIGNE 15000 PRO — ' + safeType;
+  const message = ['Alerte de sécurité LIGNE 15000 PRO', '',
+    'Type d\'événement : ' + safeType,
+    'Nombre d\'événements suspects : ' + safeCount,
+    'Blocage : 30 minutes', '',
+    'Aucune adresse IP ni donnée client n\'est conservée ou transmise.'].join('\n');
+  sendEmailJS({
+    name: 'LIGNE 15000 PRO', email: OWNER_EMAIL, replyTo: OWNER_EMAIL, subject, message,
+    htmlMessage: buildHtmlEmail(subject, [{
+      title: 'Alerte de sécurité',
+      rows: [['Type d\'événement', safeType], ['Nombre d\'événements suspects', String(safeCount)],
+        ['Blocage', '30 minutes'], ['', 'Aucune adresse IP ni donnée client n\'est conservée ou transmise.']],
+    }]),
+  }).catch(logFallback);
+}
+function recordSuspicious(req, type) {
+  const key = clientKey(req), now = Date.now();
+  const arr = (suspiciousByKey.get(key) || []).filter((t) => now - t < 10 * 60 * 1000);
+  arr.push(now); suspiciousByKey.set(key, arr);
+  if (arr.length >= 5) { blockedUntil.set(key, now + 30 * 60 * 1000); alertSecurity(type, arr.length); }
+  return arr.length;
+}
+function isBlocked(req) {
+  const until = blockedUntil.get(clientKey(req));
+  return !!(until && Date.now() < until);
+}
+function rateLimited(req, res, bucket, max, windowMs) {
+  const key = bucket + ':' + clientKey(req), now = Date.now();
+  let b = rateBuckets.get(key);
+  if (!b || now > b.resetAt) { b = { count: 0, resetAt: now + windowMs }; rateBuckets.set(key, b); }
+  b.count++;
+  if (b.count > max) {
+    recordSuspicious(req, 'rate_limit');
+    res.setHeader('Retry-After', String(Math.max(1, Math.ceil((b.resetAt - now) / 1000))));
+    sendJson(res, 429, { ok: false, error: 'Trop de requêtes. Attendez un moment puis réessayez.' });
+    return true;
+  }
+  return false;
+}
+const ATTACK_PATTERNS = [
+  /<\s*(script|iframe|object|embed|svg|math|form|base|meta|link)\b/i,
+  /<[^>]+\bon\w+\s*=/i, /\b(javascript|vbscript)\s*:/i, /data\s*:\s*text\/html/i,
+  /\bunion\s+(all\s+)?select\b/i, /\bselect\b[^;]{0,200}\bfrom\b/i,
+  /\b(insert\s+into|drop\s+table|delete\s+from|truncate\s+table|alter\s+table)\b/i,
+  /\bupdate\b[^;]{0,120}\bset\b/i,
+  /('\s*or\s*'?\d+'?\s*=\s*'?\d+|'\s*or\s*'[^']*'\s*=\s*')/i,
+  /;\s*(drop|delete|insert|update|select)\b/i,
+  /\b(xp_cmdshell|information_schema|pg_sleep|benchmark\s*\(|sleep\s*\(\s*\d)/i,
+  /(\.\.[\/\\]|%2e%2e|\/etc\/passwd|boot\.ini)/i,
+  /;\s*(rm|curl|wget|bash|sh|powershell|cmd)\b/i, /\|\s*(bash|sh|powershell)\b/i, /<\?php/i,
+];
+function containsAttack(value, depth) {
+  if (depth > 8) return true;
+  if (typeof value === 'string') {
+    if (value.includes('\0')) return true;
+    let decoded = value; try { decoded = decodeURIComponent(value); } catch {}
+    return ATTACK_PATTERNS.some((re) => re.test(value) || re.test(decoded));
+  }
+  if (Array.isArray(value)) return value.some((v) => containsAttack(v, depth + 1));
+  if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
+      if (containsAttack(k, depth + 1) || containsAttack(v, depth + 1)) return true;
+    }
+  }
+  return false;
+}
+function honeypotTripped(payload) {
+  const v = payload && (payload.website_url || payload.website || payload.company_website);
+  return !!(v && String(v).trim());
+}
+function isProbePath(pathname) {
+  let p = pathname; try { p = decodeURIComponent(p); } catch {}
+  return /(^|\/)(\.env|\.git|\.aws|wp-admin|wp-login|phpmyadmin|xmlrpc\.php|config\.php|etc\/passwd)/i.test(p) ||
+    /\.(php|asp|aspx|jsp|cgi|sh)$/i.test(p) || /(^|\/)\.[^/]+/.test(p);
+}
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, {
+    ...securityHeaders(), 'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+function makeReference() {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(6);
+  let code = '';
+  for (const b of bytes) code += alphabet[b % alphabet.length];
+  return 'PRO-' + code;
+}
+function cleanText(value, maxLen) {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned || cleaned.length > maxLen) return null;
+  return cleaned;
+}
+
+// --- Secret, signed tokens, encrypted content archive ---------------------
+// PRO_SECRET exists only as a Railway env var in production (locally:
+// .pro-secret.local, gitignored, chmod 600 — server falls back to it only
+// when the env var is absent, so local tests work; it is never deployed).
+// content.enc is safe to commit: AES-256-GCM, unreadable without the secret.
+let cachedSecret;
+function masterSecret() {
+  if (cachedSecret !== undefined) return cachedSecret;
+  let v = String(process.env.PRO_SECRET || '').trim();
+  if (v.length < 32) {
+    try { v = fs.readFileSync(path.join(__dirname, '.pro-secret.local'), 'utf8').trim(); } catch { v = ''; }
+  }
+  cachedSecret = v.length >= 32 ? v : null;
+  return cachedSecret;
+}
+function deriveKey(label) {
+  return Buffer.from(crypto.hkdfSync('sha256', masterSecret(), 'ligne15000-pro', label, 32));
+}
+function releaseConfigured() { return !!masterSecret() && fs.existsSync(CONTENT_ENC_PATH); }
+function b64url(buf) { return Buffer.from(buf).toString('base64url'); }
+function signToken(payload) {
+  const body = b64url(JSON.stringify(payload));
+  const sig = crypto.createHmac('sha256', deriveKey('token')).update(body).digest();
+  return body + '.' + b64url(sig);
+}
+/**
+ * Token types: release (owner confirms payment), download (14 d file links),
+ * access (scope array: 'calc' | 'cours' | downloadable item ids; optional
+ * tier for the subscription member page). Any tampering/expiry -> null.
+ */
+function verifyToken(token, type) {
+  if (!masterSecret() || typeof token !== 'string' || token.length > 4000) return null;
+  const [body, sig, extra] = token.split('.');
+  if (!body || !sig || extra) return null;
+  const expected = crypto.createHmac('sha256', deriveKey('token')).update(body).digest();
+  let given; try { given = Buffer.from(sig, 'base64url'); } catch { return null; }
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
+  let payload; try { payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { return null; }
+  if (!payload || payload.t !== type) return null;
+  if (!Number.isFinite(payload.exp) || Date.now() > payload.exp) return null;
+  if (!EMAIL_RE.test(String(payload.e || ''))) return null;
+  if (typeof payload.r !== 'string' || !/^PRO-[A-Z0-9]{6}$/.test(payload.r)) return null;
+  if (type === 'release') {
+    if (!Array.isArray(payload.i) || !payload.i.length || payload.i.length > 16) return null;
+    if (!payload.i.every((id) => PRODUCTS[id])) return null;
+  } else if (type === 'download') {
+    if (!Array.isArray(payload.i) || !payload.i.length || payload.i.length > 8) return null;
+    if (!payload.i.every((id) => ITEM_FILES[id])) return null;
+  } else if (type === 'access') {
+    if (!Array.isArray(payload.s) || !payload.s.length || payload.s.length > 12) return null;
+    if (!payload.s.every((x) => x === 'calc' || x === 'cours' || ITEM_FILES[x])) return null;
+    if (payload.tier !== undefined && !TIER_RANK[payload.tier]) return null;
+  }
+  return payload;
+}
+let contentCache = null;
+function loadContent() {
+  if (contentCache) return contentCache;
+  const raw = fs.readFileSync(CONTENT_ENC_PATH);
+  if (raw.subarray(0, 4).toString() !== 'PRO1') throw new Error('archive invalide');
+  const iv = raw.subarray(4, 16), tag = raw.subarray(16, 32), data = raw.subarray(32);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', deriveKey('content'), iv);
+  decipher.setAuthTag(tag);
+  const plain = zlib.gunzipSync(Buffer.concat([decipher.update(data), decipher.final()]));
+  const parsed = JSON.parse(plain.toString('utf8'));
+  contentCache = { files: parsed.files || {}, placeholders: parsed.placeholders || [] };
+  return contentCache;
+}
+function contentFileFor(itemId) {
+  const spec = ITEM_FILES[itemId];
+  if (!spec) return null;
+  const { files } = loadContent();
+  if (files[spec.canonical]) return { name: path.basename(spec.canonical), buf: Buffer.from(files[spec.canonical], 'base64') };
+  const key = Object.keys(files).find((k) =>
+    k.toLowerCase().startsWith(spec.dir) && k.toLowerCase().endsWith(spec.ext) &&
+    spec.match.test(k.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')));
+  if (!key) return null;
+  return { name: path.basename(key), buf: Buffer.from(files[key], 'base64') };
+}
+function courseModules() {
+  const { files } = loadContent();
+  return Object.keys(files)
+    .filter((k) => /^cours\/module-\d+\.html$/i.test(k))
+    .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]))
+    .map((k) => ({ n: Number(k.match(/\d+/)[0]), key: k }));
+}
+
+// --- Order -----------------------------------------------------------------
+function validateOrder(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { error: 'Requête invalide.' };
+  const name = cleanText(payload.name, 100);
+  if (!name || name.length < 2) return { error: 'Veuillez indiquer votre nom (2 caractères minimum).' };
+  const email = cleanText(payload.email, 254);
+  if (!email || !EMAIL_RE.test(email)) return { error: 'Veuillez indiquer une adresse courriel valide.' };
+  let rawItems = payload.items;
+  if (!rawItems && typeof payload.productId === 'string') rawItems = [{ id: payload.productId, qty: 1 }];
+  if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 16) {
+    return { error: 'Veuillez choisir au moins un produit.' };
+  }
+  const merged = new Map();
+  for (const item of rawItems) {
+    if (!item || typeof item !== 'object') return { error: 'Produit invalide.' };
+    const product = PRODUCTS[item.id];
+    if (!product) return { error: 'Produit inconnu.' };
+    const qty = item.qty === undefined ? 1 : item.qty;
+    if (!Number.isInteger(qty) || qty < 1 || qty > 5) return { error: 'Quantité invalide (1 à 5 par produit).' };
+    merged.set(product.id, (merged.get(product.id) || 0) + qty);
+    if (merged.get(product.id) > 5) return { error: 'Quantité invalide (1 à 5 par produit).' };
+  }
+  const lines = [...merged.entries()].map(([id, qty]) => {
+    const p = PRODUCTS[id];
+    return { id, name: p.name, qty, unitPrice: p.priceCents / 100, lineTotal: (p.priceCents * qty) / 100 };
+  });
+  const totalCents = lines.reduce((sum, l) => sum + PRODUCTS[l.id].priceCents * l.qty, 0);
+  return { name, email, lines, totalCents };
+}
+function buildOrderResponse(order) {
+  const reference = makeReference();
+  const total = order.totalCents / 100;
+  const interacMessage = reference + ' — ' + order.email;
+  const hasAbo = order.lines.some((l) => PRODUCTS[l.id].tier);
+  const mailLines = [
+    'Bonjour,', '', 'Je passe une commande sur LIGNE 15000 PRO.', '',
+    'Référence de commande : ' + reference,
+    'Nom : ' + order.name,
+    'Courriel de livraison : ' + order.email, '',
+    'Produits commandés :',
+    ...order.lines.map((l) => '- ' + l.name + ' x' + l.qty + ' — ' + formatCAD(Math.round(l.lineTotal * 100))),
+    '', 'Total (taxes incluses) : ' + formatCAD(order.totalCents) + ' CAD', '',
+    'Paiement : virement Interac de ' + formatCAD(order.totalCents) + ' à ' + INTERAC_EMAIL,
+    'Message du virement : ' + interacMessage, '',
+    'Merci de m’envoyer mes accès/liens par courriel après réception du paiement.',
+    ...(hasAbo ? ['Abonnement : je comprends que c’est un paiement Interac manuel chaque mois, sans renouvellement automatique.'] : []),
+  ];
+  const mailto = 'mailto:' + INTERAC_EMAIL +
+    '?subject=' + encodeURIComponent('Commande ' + reference + ' — LIGNE 15000 PRO') +
+    '&body=' + encodeURIComponent(mailLines.join('\n'));
+  const delivery = 'Livraison par courriel à ' + order.email +
+    ' après confirmation du paiement par King (bouton « Release docs ») : liens de téléchargement ' +
+    'et/ou d’accès envoyés par courriel. Aucune livraison automatique avant réception du paiement.';
+  return {
+    ok: true, emailed: false, reference, name: order.name, email: order.email,
+    items: order.lines, total, totalFormatted: formatCAD(order.totalCents),
+    currency: 'CAD', taxesIncluded: true,
+    payment: {
+      method: 'Interac e-Transfer', to: INTERAC_EMAIL, amount: total,
+      amountFormatted: formatCAD(order.totalCents), autodeposit: true, message: interacMessage,
+      instructions: 'Envoyez un virement Interac de ' + formatCAD(order.totalCents) + ' CAD à ' + INTERAC_EMAIL +
+        ' (dépôt automatique activé, aucune question de sécurité). Dans le message du virement, ' +
+        'indiquez obligatoirement : ' + interacMessage,
+    },
+    delivery, mailto,
+    nextSteps: [
+      '1. Cliquez sur le bouton pour envoyer votre commande par courriel (ou écrivez à ' + INTERAC_EMAIL + ' avec la référence ' + reference + ').',
+      '2. Envoyez le virement Interac de ' + formatCAD(order.totalCents) + ' à ' + INTERAC_EMAIL + ' avec le message : ' + interacMessage,
+      '3. Après confirmation du paiement par King, vous recevrez vos liens d’accès/téléchargement par courriel.',
+    ],
+  };
+}
+function readJsonBody(req, res, onPayload) {
+  const contentType = String(req.headers['content-type'] || '');
+  if (!contentType.includes('application/json')) {
+    return sendJson(res, 415, { ok: false, error: 'Content-Type application/json requis.' });
+  }
+  let size = 0; const chunks = []; let tooLarge = false;
+  req.on('data', (chunk) => {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) { tooLarge = true; chunks.length = 0; return; }
+    chunks.push(chunk);
+  });
+  req.on('end', () => {
+    if (tooLarge) return sendJson(res, 413, { ok: false, error: 'Requête trop volumineuse.' });
+    let payload;
+    try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+    catch { return sendJson(res, 400, { ok: false, error: 'JSON invalide.' }); }
+    return onPayload(payload);
+  });
+  req.on('error', () => { if (!res.headersSent) sendJson(res, 400, { ok: false, error: 'Requête invalide.' }); });
+}
+async function sendOrderEmail(response) {
+  const subject = 'Commande ' + response.reference + ' — LIGNE 15000 PRO';
+  const itemLines = response.items.map(
+    (l) => '- ' + l.name + ' x' + l.qty + ' — ' + formatCAD(Math.round(l.lineTotal * 100)));
+  let releaseSection = null, releaseLines = [];
+  if (releaseConfigured()) {
+    // Release link exists ONLY in this owner email — never in the API reply.
+    const token = signToken({
+      t: 'release', r: response.reference, e: response.email, n: response.name,
+      i: response.items.map((l) => l.id),
+      tot: Math.round(response.total * 100), exp: Date.now() + 30 * DAY,
+    });
+    const url = PUBLIC_BASE_URL + '/release?token=' + encodeURIComponent(token);
+    releaseLines = ['', 'RELEASE DOCS (après réception du paiement Interac seulement) :', url];
+    releaseSection = {
+      title: '🚀 Release docs',
+      rows: [['', 'Quand le virement Interac est reçu, cliquez le bouton : le client recevra ses liens (téléchargements, calculateur, formation, abonnement) par courriel automatiquement. Lien valide 30 jours, ne le partagez pas.']],
+      raw: '<div style="padding:16px 14px;"><a href="' + escapeHtml(url) + '" style="display:inline-block;background:#0a2342;color:#e8c766;' +
+        'padding:15px 22px;border-radius:10px;text-decoration:none;font-weight:bold;font-size:16px;">✅ Paiement reçu — Release docs</a></div>',
+    };
+  }
+  const message = [
+    'Nouvelle commande LIGNE 15000 PRO', '',
+    'Référence de commande : ' + response.reference,
+    'Nom : ' + response.name,
+    'Courriel de livraison : ' + response.email, '',
+    'Produits commandés :', ...itemLines, '',
+    'Total (taxes incluses) : ' + response.totalFormatted + ' CAD',
+    'Paiement : virement Interac de ' + response.totalFormatted + ' à ' + INTERAC_EMAIL + ' (dépôt automatique)',
+    'Message du virement : ' + response.payment.message, '',
+    'Après réception du paiement : cliquez Release docs, le client reçoit ses liens par courriel.',
+    ...releaseLines,
+    'Répondez à ce courriel pour écrire directement au client.',
+  ].join('\n');
+  const htmlMessage = buildHtmlEmail(subject, [
+    { title: '👤 Client', rows: [['Nom', response.name], ['Courriel de livraison', response.email], ['Référence de commande', response.reference]] },
+    { title: '🧾 Commande', rows: [...response.items.map((l) => [l.name + ' x' + l.qty, formatCAD(Math.round(l.lineTotal * 100))]), ['Total (taxes incluses)', response.totalFormatted + ' CAD', true]] },
+    { title: '💳 Paiement Interac', rows: [['Montant à recevoir', response.totalFormatted + ' CAD', true], ['Envoyé à', INTERAC_EMAIL + ' (dépôt automatique)'], ['Message du virement', response.payment.message]] },
+    { title: '📧 Livraison', rows: [['Après paiement', 'Cliquez Release docs ci-dessous : le client reçoit ses liens par courriel automatiquement.']] },
+    ...(releaseSection ? [releaseSection] : []),
+  ]);
+  await sendEmailJS({ name: response.name, email: response.email, replyTo: response.email, subject, message, htmlMessage });
+}
+function handleOrder(req, res) {
+  return readJsonBody(req, res, async (payload) => {
+    if (honeypotTripped(payload)) { recordSuspicious(req, 'honeypot'); return sendJson(res, 400, SECURITY_GENERIC); }
+    if (containsAttack(payload, 0)) { recordSuspicious(req, 'attack_pattern'); return sendJson(res, 400, SECURITY_GENERIC); }
+    const result = validateOrder(payload);
+    if (result.error) return sendJson(res, 400, { ok: false, error: result.error });
+    const response = buildOrderResponse(result);
+    if (emailjsConfigured()) {
+      try {
+        await sendOrderEmail(response);
+        response.emailed = true;
+        response.nextSteps[0] = '1. Votre commande a été envoyée par courriel à ' + OWNER_EMAIL +
+          ' (référence ' + response.reference + '). Le lien courriel reste disponible en secours si besoin.';
+      } catch { response.emailed = false; }
+    }
+    return sendJson(res, 200, response);
+  });
+}
+
+// --- Server-rendered pages (release / member / calculator / course) -------
+const VIDEO_DIR = process.env.VIDEO_DIR || path.join(__dirname, 'videos-private');
+function videoFile(n, lang) {
+  // Whitelist only: module-1..6-fr|en.mp4 — never user-controlled paths.
+  if (!Number.isInteger(n) || n < 1 || n > 6 || (lang !== 'fr' && lang !== 'en')) return null;
+  const p = path.join(VIDEO_DIR, 'module-' + n + '-' + lang + '.mp4');
+  try { return fs.statSync(p).isFile() ? p : null; } catch { return null; }
+}
+function simplePage(title, inner, status) {
+  return {
+    status: status || 200,
+    html: '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>' + escapeHtml(title) + ' — LIGNE 15000 PRO</title>' +
+      '<style>body{font-family:Arial,sans-serif;background:#eef2f7;margin:0;padding:24px 12px;color:#1a2733}' +
+      '.card{max-width:760px;margin:0 auto;background:#fff;border-radius:12px;padding:28px;border:1px solid #d7e1ec}' +
+      'h1{color:#0a2342;font-size:24px}h2{color:#0a2342;font-size:18px;margin-top:26px}' +
+      '.warn{background:#fdf3d7;border:1px solid #c9a227;padding:14px;border-radius:8px;line-height:1.5}' +
+      '.ok{background:#e6f6ec;border:1px solid #2e9e5b;padding:14px;border-radius:8px;line-height:1.5}' +
+      'button,.btn{background:#0a2342;color:#e8c766;border:0;padding:14px 20px;font-size:16px;font-weight:bold;border-radius:10px;cursor:pointer;display:inline-block;text-decoration:none}' +
+      'li{margin:8px 0;line-height:1.5}label{display:block;font-weight:bold;margin:14px 0 4px;color:#14365e}' +
+      'input,select{width:100%;padding:11px;border:1px solid #b9c9da;border-radius:8px;font-size:16px;box-sizing:border-box}' +
+      'table{width:100%;border-collapse:collapse;margin:12px 0}td{padding:8px 10px;border-bottom:1px solid #dde5ee}' +
+      'td:last-child{text-align:right;font-weight:bold}.muted{color:#5b7186;font-size:13px;line-height:1.6}' +
+      'video{width:100%;border-radius:10px;background:#000}.lang a{margin-right:10px;font-weight:bold}' +
+      '@media print{body{background:#fff;padding:0}.card{border:0;max-width:none}.noprint{display:none!important}}' +
+      '</style><div class="card">' + inner + '</div></html>',
+  };
+}
+function sendSimplePage(res, page) {
+  const headers = { ...securityHeaders(), 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
+  headers['Content-Security-Policy'] =
+    "default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+  res.writeHead(page.status, headers);
+  res.end(page.html);
+}
+function invalidLinkPage(res, what) {
+  return sendSimplePage(res, simplePage('Lien invalide',
+    '<h1>Lien invalide ou expiré</h1><p>Ce lien ' + escapeHtml(what) + ' n\'est plus valide. ' +
+    'Écrivez à ' + OWNER_EMAIL + ' avec votre référence de commande.</p>', 403));
+}
+
+// --- Release flow -----------------------------------------------------------
+// Released refs remembered in memory only (double-click protection; reset on
+// redeploy — re-release simply re-emails the same client).
+const releasedRefs = new Set();
+function handleReleaseGet(req, res, url) {
+  const payload = verifyToken(url.searchParams.get('token') || '', 'release');
+  if (!payload) return invalidLinkPage(res, 'de libération (30 jours)');
+  const items = payload.i.map((id) => '<li>' + escapeHtml(PRODUCTS[id].name) + '</li>').join('');
+  const already = releasedRefs.has(payload.r);
+  return sendSimplePage(res, simplePage('Release docs',
+    '<h1>Release docs — ' + escapeHtml(payload.r) + '</h1>' +
+    '<p><strong>Client :</strong> ' + escapeHtml(payload.n || '') + ' (' + escapeHtml(payload.e) + ')<br>' +
+    '<strong>Total commandé :</strong> ' + formatCAD(payload.tot || 0) + ' CAD taxes incluses</p><ul>' + items + '</ul>' +
+    (already
+      ? '<p class="ok">✅ Déjà libéré : le client a reçu ses liens par courriel.</p>'
+      : '<p class="warn">⚠️ Cliquez seulement si vous avez <strong>reçu le virement Interac</strong> de ' + formatCAD(payload.tot || 0) +
+        ' avec la référence ' + escapeHtml(payload.r) + '. Le client recevra immédiatement ses liens par courriel.</p>' +
+        '<form method="POST" action="/release/confirm"><input type="hidden" name="token" value="' +
+        escapeHtml(url.searchParams.get('token')) + '"><button type="submit">✅ Paiement reçu — Release docs</button></form>')));
+}
+function buildClientLinks(payload) {
+  // Returns [{label, url, note}] for everything this purchase entitles.
+  const ent = entitlementsFor(payload.i);
+  const base = { r: payload.r, e: payload.e, n: payload.n };
+  const links = [];
+  if (ent.downloads.length) {
+    const tok = signToken({ t: 'download', ...base, i: ent.downloads, exp: Date.now() + 14 * DAY });
+    for (const id of ent.downloads) {
+      links.push({
+        label: '⬇ Télécharger : ' + PRODUCTS[id].name,
+        url: PUBLIC_BASE_URL + '/download?token=' + encodeURIComponent(tok) + '&item=' + encodeURIComponent(id),
+        note: 'Lien valide 14 jours — téléchargez et gardez le fichier.',
+      });
+    }
+  }
+  if (ent.calcDays) {
+    const tok = signToken({ t: 'access', ...base, s: ['calc'], exp: Date.now() + ent.calcDays * DAY });
+    links.push({
+      label: '🧮 Ouvrir le Calculateur remboursement PRO',
+      url: PUBLIC_BASE_URL + '/calculateur?token=' + encodeURIComponent(tok),
+      note: 'Accès valide ' + ent.calcDays + ' jours. Estimation seulement, pas une déclaration certifiée ARC.',
+    });
+  }
+  if (ent.coursDays) {
+    const tok = signToken({ t: 'access', ...base, s: ['cours'], exp: Date.now() + ent.coursDays * DAY });
+    links.push({
+      label: '🎓 Ouvrir la Formation impôts complète (vidéos narrées FR/EN + modules écrits)',
+      url: PUBLIC_BASE_URL + '/cours?token=' + encodeURIComponent(tok),
+      note: 'Accès valide ' + ent.coursDays + ' jours : 6 leçons vidéo narrées (diapositives commentées, FR et EN) + modules écrits détaillés.',
+    });
+  }
+  if (ent.tier) {
+    const tok = signToken({ t: 'access', ...base, s: tierScope(ent.tier), tier: ent.tier, exp: Date.now() + 30 * DAY });
+    links.push({
+      label: '⭐ Ouvrir ma page membre (abonnement ' + ent.tier + ')',
+      url: PUBLIC_BASE_URL + '/membre?token=' + encodeURIComponent(tok),
+      note: 'Accès membre valide 30 jours. Renouvellement manuel : nouveau virement Interac chaque mois, aucun renouvellement automatique.',
+    });
+  }
+  return links;
+}
+function handleReleaseConfirm(req, res) {
+  let size = 0; const chunks = [];
+  req.on('data', (c) => { size += c.length; if (size <= MAX_BODY_BYTES) chunks.push(c); });
+  req.on('end', async () => {
+    const token = new URLSearchParams(Buffer.concat(chunks).toString('utf8')).get('token') || '';
+    const payload = verifyToken(token, 'release');
+    if (!payload) return invalidLinkPage(res, 'de libération (30 jours)');
+    if (releasedRefs.has(payload.r)) {
+      return sendSimplePage(res, simplePage('Déjà libéré', '<h1>✅ Déjà libéré</h1><p>Le client a déjà reçu ses liens.</p>'));
+    }
+    if (!emailjsConfigured() || !releaseConfigured()) {
+      return sendSimplePage(res, simplePage('Non configuré',
+        '<h1>Envoi non configuré</h1><p>Le courriel automatique n\'est pas configuré sur le serveur. Contactez le client manuellement à ' + escapeHtml(payload.e) + '.</p>', 503));
+    }
+    const links = buildClientLinks(payload);
+    const subject = 'Vos accès LIGNE 15000 PRO — ' + payload.r;
+    const message = [
+      'Bonjour ' + (payload.n || '') + ',', '',
+      'Merci pour votre commande ' + payload.r + '. Voici vos accès (gardez ce courriel) :', '',
+      ...links.flatMap((l) => ['- ' + l.label, '  ' + l.url, '  ' + l.note, '']),
+      'Information générale seulement, pas un avis fiscal personnalisé. Aucune garantie de remboursement ni d\'absence d\'audit.',
+      'Une question? Répondez à ce courriel ou écrivez à ' + OWNER_EMAIL + '.',
+    ].join('\n');
+    const raw = '<div style="padding:16px 14px;">' + links.map((l) =>
+      '<p style="margin:0 0 6px;"><a href="' + escapeHtml(l.url) + '" style="display:inline-block;background:#0a2342;color:#e8c766;' +
+      'padding:13px 18px;border-radius:9px;text-decoration:none;font-weight:bold;">' + escapeHtml(l.label) + '</a></p>' +
+      '<p style="color:#5b7186;font-size:13px;margin:0 0 16px;line-height:1.6;">' + escapeHtml(l.note) + '</p>').join('') +
+      '<p style="color:#5b7186;font-size:13px;line-height:1.6;">Information générale seulement, pas un avis fiscal personnalisé. ' +
+      'Aucune garantie de remboursement ni d\'absence d\'audit.</p></div>';
+    try {
+      await sendEmailJS({
+        name: 'LIGNE 15000 PRO', email: OWNER_EMAIL, replyTo: OWNER_EMAIL, toEmail: payload.e,
+        subject, message,
+        htmlMessage: buildHtmlEmail(subject, [{ title: '🚀 Vos accès', rows: [['Commande', payload.r]], raw }]),
+      });
+    } catch {
+      return sendSimplePage(res, simplePage('Échec d\'envoi',
+        '<h1>Échec d\'envoi</h1><p>Le courriel n\'a pas pu être envoyé. Réessayez, ou contactez le client manuellement à ' + escapeHtml(payload.e) + '.</p>', 502));
+    }
+    releasedRefs.add(payload.r);
+    return sendSimplePage(res, simplePage('Docs libérés',
+      '<h1>✅ Docs libérés</h1><p class="ok">Les liens ont été envoyés à <strong>' + escapeHtml(payload.e) +
+      '</strong> pour la commande ' + escapeHtml(payload.r) + '. Rien d\'autre à faire.</p>'));
+  });
+}
+function handleDownload(req, res, url) {
+  const item = url.searchParams.get('item') || url.searchParams.get('p') || '';
+  const token = url.searchParams.get('token') || '';
+  const dl = verifyToken(token, 'download');
+  const acc = dl ? null : verifyToken(token, 'access');
+  const allowed = (dl && dl.i.includes(item)) || (acc && acc.s.includes(item));
+  if (!allowed || !ITEM_FILES[item]) return invalidLinkPage(res, 'de téléchargement');
+  let file;
+  try { file = contentFileFor(item); } catch { file = null; }
+  if (!file) {
+    return sendSimplePage(res, simplePage('Indisponible',
+      '<h1>Fichier indisponible</h1><p>Écrivez à ' + OWNER_EMAIL + ' avec votre référence de commande.</p>', 503));
+  }
+  const isXlsx = file.name.toLowerCase().endsWith('.xlsx');
+  res.writeHead(200, {
+    ...securityHeaders(),
+    'Content-Type': isXlsx
+      ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      : 'text/html; charset=utf-8',
+    'Content-Length': file.buf.length,
+    'Content-Disposition': 'attachment; filename="' + file.name.replace(/"/g, '') + '"',
+    'Cache-Control': 'no-store',
+  });
+  return res.end(req.method === 'HEAD' ? undefined : file.buf);
+}
+function handleMember(req, res, url) {
+  const token = url.searchParams.get('token') || '';
+  const payload = verifyToken(token, 'access');
+  if (!payload || !payload.tier) return invalidLinkPage(res, 'membre (30 jours)');
+  const t = encodeURIComponent(token);
+  const rows = [];
+  if (payload.s.includes('calc')) rows.push('<li><a class="btn" href="/calculateur?token=' + t + '">🧮 Calculateur remboursement PRO</a></li>');
+  for (const id of [...EXCEL_IDS, ...LETTRES_IDS]) {
+    if (payload.s.includes(id)) rows.push('<li><a href="/download?token=' + t + '&item=' + id + '">⬇ ' + escapeHtml(PRODUCTS[id].name) + '</a></li>');
+  }
+  if (payload.s.includes('cours')) rows.push('<li><a class="btn" href="/cours?token=' + t + '">🎓 Formation impôts complète</a></li>');
+  const exp = new Date(payload.exp).toLocaleDateString('fr-CA', { timeZone: 'America/Toronto', dateStyle: 'long' });
+  return sendSimplePage(res, simplePage('Page membre',
+    '<h1>⭐ Page membre — abonnement ' + escapeHtml(payload.tier) + '</h1>' +
+    '<p>Bonjour ' + escapeHtml(payload.n || '') + ' — commande ' + escapeHtml(payload.r) +
+    '. Accès valide jusqu\'au <strong>' + escapeHtml(exp) + '</strong>.</p><ul>' + rows.join('') + '</ul>' +
+    '<p class="warn">Renouvellement <strong>manuel</strong> : envoyez un nouveau virement Interac à ' + INTERAC_EMAIL +
+    ' chaque mois pour prolonger. Aucun renouvellement automatique, aucun prélèvement sur une carte.</p>' +
+    '<p class="muted">Information générale seulement. Le calculateur donne une estimation, pas une déclaration certifiée ARC. Aucune garantie de remboursement ni d\'absence d\'audit.</p>'));
+}
+
+// --- Calculator (estimate only, NOT CRA-certified, NOT tax filing) ---------
+// Approximate 2025 parameters. Federal first-bracket rate 14.5% is the 2025
+// blended rate (15% Jan–Jun, 14% Jul–Dec). Quebec abatement 16.5% of basic
+// federal tax. "Autre province" uses Ontario-like brackets as a rough proxy
+// and is labelled as such. Child benefits (ACE/allocation famille) are NOT
+// included: they depend on family income, which this form does not collect.
+const FED = {
+  brackets: [[57375, 0.145], [114750, 0.205], [177882, 0.26], [253414, 0.29], [Infinity, 0.33]],
+  basic: 16129, creditRate: 0.145,
+};
+const QC = {
+  brackets: [[53255, 0.14], [106495, 0.19], [129590, 0.24], [Infinity, 0.2575]],
+  basic: 18571, creditRate: 0.14,
+};
+const OTHER_PROV = { // Ontario-like approximation, labelled in the report
+  brackets: [[52886, 0.0505], [105775, 0.0915], [150000, 0.1116], [220000, 0.1216], [Infinity, 0.1316]],
+  basic: 12747, creditRate: 0.0505,
+};
+function bracketTax(income, brackets) {
+  let tax = 0, prev = 0;
+  for (const [cap, rate] of brackets) {
+    if (income > prev) tax += (Math.min(income, cap) - prev) * rate;
+    prev = cap;
+    if (income <= cap) break;
+  }
+  return tax;
+}
+function marginalRate(income, brackets) {
+  for (const [cap, rate] of brackets) if (income <= cap) return rate;
+  return brackets[brackets.length - 1][1];
+}
+function num(v, max) {
+  const n = Number(String(v ?? '').replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(n, max || 10000000);
+}
+function estimateTax(input) {
+  const emploi = num(input.revenuEmploi), autonome = num(input.revenuAutonome);
+  const locatif = num(input.revenuLocatif), autres = num(input.autresRevenus);
+  const reer = num(input.reer), dons = num(input.dons), medical = num(input.fraisMedicaux);
+  const retenues = num(input.retenues);
+  const enfants = Math.min(20, Math.floor(num(input.enfants, 20)));
+  const qc = input.province !== 'autre';
+  const gross = emploi + autonome + locatif + autres;
+
+  // QPP/CPP + EI (+QPIP in QC), approximate 2025. Self-employed pay both
+  // pension portions; roughly half is deductible.
+  const pensionable = Math.max(0, Math.min(emploi + autonome, 71300) - 3500);
+  const pensionRate = qc ? 0.064 : 0.0595;
+  const pensionEmployee = Math.min(emploi, 71300) > 3500
+    ? Math.max(0, Math.min(emploi, 71300) - 3500) * pensionRate : 0;
+  const pensionSelf = autonome > 0 ? pensionable * pensionRate * 2 -
+    (emploi > 0 ? pensionEmployee : 0) : 0;
+  const pension = Math.max(0, pensionEmployee + Math.max(0, pensionSelf));
+  const ei = Math.min(emploi, 65700) * (qc ? 0.0131 : 0.0164);
+  const qpip = qc ? Math.min(emploi + autonome, 98000) * 0.00494 : 0;
+  const cotisations = pension + ei + qpip;
+  const deductiblePension = Math.max(0, pensionSelf) / 2;
+
+  const netIncome = Math.max(0, gross - reer - deductiblePension);
+  const taxable = netIncome;
+
+  // Federal
+  let fedTax = bracketTax(taxable, FED.brackets);
+  const fedCredits = FED.basic * FED.creditRate +
+    pensionEmployee * FED.creditRate + ei * FED.creditRate + (qc ? qpip * FED.creditRate : 0) +
+    (Math.min(dons, 200) * 0.15 + Math.max(0, dons - 200) * 0.29) +
+    Math.max(0, medical - Math.min(0.03 * netIncome, 2759)) * 0.15;
+  fedTax = Math.max(0, fedTax - fedCredits);
+  const abatement = qc ? fedTax * 0.165 : 0;
+  fedTax -= abatement;
+
+  // Provincial
+  const prov = qc ? QC : OTHER_PROV;
+  let provTax = bracketTax(taxable, prov.brackets);
+  const provCredits = prov.basic * prov.creditRate +
+    (qc
+      ? pension * 0.14 + ei * 0.14 + qpip * 0.14 +
+        (Math.min(dons, 200) * 0.20 + Math.max(0, dons - 200) * 0.24) +
+        Math.max(0, medical - 0.03 * netIncome) * 0.20
+      : pensionEmployee * prov.creditRate + ei * prov.creditRate +
+        (Math.min(dons, 200) * 0.0505 + Math.max(0, dons - 200) * 0.1116) +
+        Math.max(0, medical - Math.min(0.03 * netIncome, 2759)) * 0.0505);
+  provTax = Math.max(0, provTax - provCredits);
+
+  const totalTax = fedTax + provTax;
+  const balance = retenues - totalTax; // >0 refund estimate, <0 amount owing
+  return {
+    province: qc ? 'QC' : 'autre', enfants,
+    revenus: { emploi, autonome, locatif, autres, total: gross },
+    deductions: { reer, pensionDeductible: deductiblePension },
+    revenuNet: netIncome, revenuImposable: taxable,
+    cotisations: { pension, ei, qpip, total: cotisations },
+    impotFederal: fedTax, abattementQuebec: abatement,
+    impotProvincial: provTax, impotTotal: totalTax,
+    tauxMoyen: gross > 0 ? totalTax / gross : 0,
+    tauxMarginalApprox: marginalRate(taxable, FED.brackets) * (qc ? 0.835 : 1) +
+      marginalRate(taxable, prov.brackets),
+    retenues, solde: balance,
+    remboursementEstime: Math.max(0, balance), soldeAPayerEstime: Math.max(0, -balance),
+    notes: [
+      'Estimation approximative 2025 seulement — pas une déclaration, pas certifié ARC, aucun envoi à l\'ARC/Revenu Québec.',
+      qc ? 'Québec : impôt fédéral (avec abattement de 16,5 %) + impôt du Québec, RRQ, AE et RQAP approximatifs.'
+         : 'Autre province : impôt fédéral + estimation provinciale approximative de type Ontario (varie selon la province).',
+      'Allocations pour enfants (ACE / allocation famille) non incluses : elles dépendent du revenu familial.',
+      'Aucune garantie de remboursement ni d\'absence d\'audit. Vérifiez avec vos feuillets officiels.',
+    ],
+  };
+}
+function calcReportRows(r) {
+  return [
+    ['Revenu d\'emploi', formatMoney(r.revenus.emploi)],
+    ['Revenu autonome (net)', formatMoney(r.revenus.autonome)],
+    ['Revenu locatif (net)', formatMoney(r.revenus.locatif)],
+    ['Autres revenus', formatMoney(r.revenus.autres)],
+    ['Revenu total', formatMoney(r.revenus.total)],
+    ['Déduction REER', '− ' + formatMoney(r.deductions.reer)],
+    ['Revenu net / imposable estimé', formatMoney(r.revenuImposable)],
+    ['Cotisations estimées (RRQ/RPC, AE' + (r.province === 'QC' ? ', RQAP' : '') + ')', formatMoney(r.cotisations.total)],
+    ['Impôt fédéral estimé' + (r.province === 'QC' ? ' (après abattement Québec)' : ''), formatMoney(r.impotFederal)],
+    ['Impôt ' + (r.province === 'QC' ? 'du Québec' : 'provincial (approx.)') + ' estimé', formatMoney(r.impotProvincial)],
+    ['IMPÔT TOTAL ESTIMÉ', formatMoney(r.impotTotal), true],
+    ['Taux moyen estimé', (r.tauxMoyen * 100).toFixed(1).replace('.', ',') + ' %'],
+    ['Taux marginal approximatif', (r.tauxMarginalApprox * 100).toFixed(1).replace('.', ',') + ' %'],
+    ['Retenues à la source déclarées', formatMoney(r.retenues)],
+    [r.solde >= 0 ? 'REMBOURSEMENT ESTIMÉ' : 'SOLDE À PAYER ESTIMÉ',
+      formatMoney(Math.abs(r.solde)), true],
+  ];
+}
+function calcFormHtml(token, values, result, emailedNote) {
+  const v = values || {};
+  const field = (name, label, step) =>
+    '<label for="' + name + '">' + label + '</label>' +
+    '<input id="' + name + '" name="' + name + '" type="number" min="0" step="' + (step || '0.01') +
+    '" inputmode="decimal" value="' + escapeHtml(v[name] ?? '') + '">';
+  let report = '';
+  if (result) {
+    report = '<h2>📄 Rapport d\'estimation (imprimable)</h2>' +
+      '<p class="muted">Pour enregistrer en PDF : Ctrl+P (ou Cmd+P) → « Enregistrer au format PDF ».</p>' +
+      '<table>' + calcReportRows(result).map((row) =>
+        '<tr><td>' + escapeHtml(row[0]) + '</td><td>' + escapeHtml(row[1]) + '</td></tr>').join('') + '</table>' +
+      result.notes.map((n) => '<p class="muted">• ' + escapeHtml(n) + '</p>').join('') +
+      (emailedNote ? '<p class="ok">' + escapeHtml(emailedNote) + '</p>' : '');
+  }
+  return '<h1>🧮 Calculateur remboursement PRO</h1>' +
+    '<p class="warn">Estimation approximative 2025 (fédéral + ' +
+    'Québec ou autre province) à partir des chiffres que vous entrez. Ce n\'est <strong>pas</strong> une ' +
+    'déclaration d\'impôt, ce calculateur n\'est <strong>pas certifié ARC</strong> et rien n\'est envoyé ' +
+    'à l\'ARC ni à Revenu Québec. Aucune garantie de remboursement.</p>' +
+    '<form method="POST" action="/calculateur?token=' + escapeHtml(encodeURIComponent(token)) + '">' +
+    field('revenuEmploi', 'Revenu d\'emploi ($)') +
+    field('revenuAutonome', 'Revenu autonome net ($)') +
+    field('revenuLocatif', 'Revenu locatif net ($)') +
+    field('autresRevenus', 'Autres revenus ($)') +
+    field('reer', 'Cotisation REER déduite ($)') +
+    field('dons', 'Dons de bienfaisance ($)') +
+    field('fraisMedicaux', 'Frais médicaux ($)') +
+    field('enfants', 'Nombre d\'enfants', '1') +
+    '<label for="province">Province de résidence (31 décembre)</label>' +
+    '<select id="province" name="province">' +
+    '<option value="QC"' + (v.province !== 'autre' ? ' selected' : '') + '>Québec</option>' +
+    '<option value="autre"' + (v.province === 'autre' ? ' selected' : '') + '>Autre province</option></select>' +
+    field('retenues', 'Retenues à la source déjà payées ($) — optionnel, pour estimer le remboursement') +
+    '<label for="reportEmail">Envoyer le rapport par courriel à (optionnel)</label>' +
+    '<input id="reportEmail" name="reportEmail" type="email" maxlength="254" value="' + escapeHtml(v.reportEmail ?? '') + '">' +
+    '<p style="margin-top:18px"><button type="submit">Calculer mon estimation</button></p></form>' + report;
+}
+function calcAccess(token) {
+  const payload = verifyToken(token || '', 'access');
+  return payload && payload.s.includes('calc') ? payload : null;
+}
+async function maybeEmailCalcReport(result, reportEmail) {
+  if (!reportEmail || !EMAIL_RE.test(reportEmail) || !emailjsConfigured()) return false;
+  const subject = 'Votre rapport — Calculateur remboursement PRO (estimation)';
+  const rows = calcReportRows(result);
+  const message = ['Rapport d\'estimation — Calculateur remboursement PRO', '',
+    ...rows.map((r) => r[0] + ' : ' + r[1]), '', ...result.notes].join('\n');
+  await sendEmailJS({
+    name: 'LIGNE 15000 PRO', email: OWNER_EMAIL, replyTo: OWNER_EMAIL, toEmail: reportEmail,
+    subject, message,
+    htmlMessage: buildHtmlEmail(subject, [{ title: '🧮 Estimation 2025', rows }]),
+  });
+  return true;
+}
+function handleCalcGet(req, res, url) {
+  const token = url.searchParams.get('token') || '';
+  const payload = calcAccess(token);
+  if (!payload) return invalidLinkPage(res, 'du calculateur');
+  return sendSimplePage(res, simplePage('Calculateur remboursement PRO',
+    calcFormHtml(token, { reportEmail: payload.e }, null, '')));
+}
+function handleCalcPost(req, res, url) {
+  const token = url.searchParams.get('token') || '';
+  if (!calcAccess(token)) return invalidLinkPage(res, 'du calculateur');
+  let size = 0; const chunks = [];
+  req.on('data', (c) => { size += c.length; if (size <= MAX_BODY_BYTES) chunks.push(c); });
+  req.on('end', async () => {
+    const params = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+    const input = Object.fromEntries(params.entries());
+    if (containsAttack(input, 0)) { recordSuspicious(req, 'attack_pattern'); return invalidLinkPage(res, 'du calculateur'); }
+    const result = estimateTax(input);
+    let note = '';
+    if (input.reportEmail) {
+      try {
+        note = await maybeEmailCalcReport(result, String(input.reportEmail).trim())
+          ? '📧 Rapport envoyé par courriel à ' + String(input.reportEmail).trim() + '.'
+          : '📧 Envoi courriel non configuré : imprimez le rapport en PDF (Ctrl+P).';
+      } catch { note = '📧 Échec de l\'envoi courriel : imprimez le rapport en PDF (Ctrl+P).'; }
+    }
+    return sendSimplePage(res, simplePage('Calculateur remboursement PRO',
+      calcFormHtml(token, input, result, note)));
+  });
+}
+function handleCalcApi(req, res) {
+  return readJsonBody(req, res, async (payload) => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return sendJson(res, 400, { ok: false, error: 'Requête invalide.' });
+    }
+    if (honeypotTripped(payload)) { recordSuspicious(req, 'honeypot'); return sendJson(res, 400, SECURITY_GENERIC); }
+    if (!calcAccess(payload.token)) return sendJson(res, 403, { ok: false, error: 'Lien du calculateur invalide ou expiré.' });
+    if (containsAttack(payload, 0)) { recordSuspicious(req, 'attack_pattern'); return sendJson(res, 400, SECURITY_GENERIC); }
+    const result = estimateTax(payload);
+    let emailed = false;
+    if (payload.sendEmail || payload.reportEmail) {
+      try { emailed = await maybeEmailCalcReport(result, String(payload.reportEmail || '').trim()); }
+      catch { emailed = false; }
+    }
+    return sendJson(res, 200, { ok: true, estimation: true, emailed, result });
+  });
+}
+
+// --- Course: narrated video lessons FR/EN + written modules ----------------
+// Videos are large MP4s kept OUTSIDE the public repo and OUTSIDE content.enc:
+// served token-protected (Range supported) from env VIDEO_DIR or
+// ./videos-private/ (Railway volume / private storage in production).
+// Written modules come from the encrypted archive. Honest copy: narrated
+// slide lessons — no human presenter/avatar is claimed.
+function coursAccess(token) {
+  const payload = verifyToken(token || '', 'access');
+  return payload && payload.s.includes('cours') ? payload : null;
+}
+function handleCoursIndex(req, res, url) {
+  const token = url.searchParams.get('token') || '';
+  const payload = coursAccess(token);
+  if (!payload) return invalidLinkPage(res, 'de la formation');
+  const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'fr';
+  const t = encodeURIComponent(token);
+  let modules = [];
+  try { modules = courseModules(); } catch { modules = []; }
+  const byN = new Map(modules.map((m) => [m.n, m]));
+  const blocks = [];
+  for (let n = 1; n <= 6; n++) {
+    const hasVideo = !!videoFile(n, lang);
+    const hasWritten = byN.has(n);
+    blocks.push('<h2>Module ' + n + '</h2>' +
+      (hasVideo
+        ? '<video controls preload="metadata" src="/video/module-' + n + '-' + lang + '.mp4?token=' + t + '"></video>'
+        : '<p class="warn">🎬 Vidéo en préparation / Video coming soon — le module écrit ci-dessous est déjà disponible.</p>') +
+      (hasWritten
+        ? '<p><a class="btn" href="/cours/module-' + n + '?token=' + t + '">📖 ' +
+          (lang === 'en' ? 'Read written module ' : 'Lire le module écrit ') + n + '</a></p>'
+        : '<p class="muted">Module écrit en préparation.</p>'));
+  }
+  return sendSimplePage(res, simplePage('Formation impôts complète',
+    '<h1>🎓 Formation impôts complète</h1>' +
+    '<p>6 modules : leçons <strong>vidéo narrées</strong> (diapositives commentées en voix off, en français et en anglais) ' +
+    '+ modules écrits détaillés. Commande ' + escapeHtml(payload.r) + '.</p>' +
+    '<p class="lang">Langue des vidéos / Video language : ' +
+    '<a href="/cours?token=' + t + '&lang=fr">🇫🇷 Français</a>' +
+    '<a href="/cours?token=' + t + '&lang=en">🇬🇧 English</a></p>' +
+    blocks.join('') +
+    '<p class="muted">Information générale seulement, pas un avis fiscal personnalisé. Aucune garantie de remboursement ni d\'absence d\'audit.</p>'));
+}
+function handleCoursModule(req, res, url, n) {
+  const token = url.searchParams.get('token') || '';
+  if (!coursAccess(token)) return invalidLinkPage(res, 'de la formation');
+  let html = null;
+  try {
+    const { files } = loadContent();
+    const key = Object.keys(files).find((k) => k.toLowerCase() === 'cours/module-' + n + '.html');
+    if (key) html = Buffer.from(files[key], 'base64').toString('utf8');
+  } catch { html = null; }
+  if (!html) {
+    return sendSimplePage(res, simplePage('Module indisponible',
+      '<h1>Module en préparation</h1><p>Ce module écrit n\'est pas encore disponible. Écrivez à ' + OWNER_EMAIL + ' avec votre référence de commande.</p>', 503));
+  }
+  // Own trusted content from the encrypted archive, served as-is.
+  const headers = { ...securityHeaders(), 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
+  headers['Content-Security-Policy'] =
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'";
+  res.writeHead(200, headers);
+  return res.end(req.method === 'HEAD' ? undefined : html);
+}
+function handleVideo(req, res, url, n, lang) {
+  const token = url.searchParams.get('token') || '';
+  if (!coursAccess(token)) return invalidLinkPage(res, 'vidéo de la formation');
+  const file = videoFile(n, lang);
+  if (!file) {
+    return sendSimplePage(res, simplePage('Vidéo en préparation',
+      '<h1>🎬 Vidéo en préparation</h1><p>Cette leçon vidéo arrive bientôt. Le module écrit est disponible sur la page de la formation.</p>', 404));
+  }
+  const size = fs.statSync(file).size;
+  const headers = {
+    ...securityHeaders(), 'Content-Type': 'video/mp4',
+    'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store',
+  };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
+  if (range && (range[1] || range[2])) {
+    let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    let end = range[1] && range[2] ? Number(range[2]) : size - 1;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) {
+      res.writeHead(416, { ...headers, 'Content-Range': 'bytes */' + size });
+      return res.end();
+    }
+    end = Math.min(end, size - 1);
+    res.writeHead(206, {
+      ...headers, 'Content-Range': 'bytes ' + start + '-' + end + '/' + size,
+      'Content-Length': end - start + 1,
+    });
+    if (req.method === 'HEAD') return res.end();
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': size });
+  if (req.method === 'HEAD') return res.end();
+  return fs.createReadStream(file).pipe(res);
+}
+
+// --- Chat robot (stateless, LIGNE 15000 PRO context ONLY) -------------------
+const CHAT_KEYWORDS = [
+  ['bundle-pro', ['tout-en-un', 'tout en un', 'bundle pro', 'all-in-one', 'all in one']],
+  ['abo-premium', ['premium']],
+  ['abo-essentiel', ['essentiel', 'essential']],
+  ['abo-pro', ['abonnement pro', 'pro subscription']],
+  ['pack-excel', ['pack excel', '4 templates', 'les 4 excel', 'all 4 excel']],
+  ['pack-lettres', ['pack lettres', 'pack lettre', 'letter pack', '4 ensembles']],
+  ['calculateur', ['calculateur', 'calculator', 'estimer mon remboursement', 'estimate my refund']],
+  ['formation', ['formation', 'cours', 'course', 'training', 'module', 'video', 'lecon']],
+  ['excel-autonome', ['excel autonome', 'template autonome', 'self-employed template', 'self employed template']],
+  ['excel-locatif', ['excel locatif', 'template locatif', 'rental template']],
+  ['excel-budget', ['budget', 'depenses', 'expense tracker']],
+  ['excel-acomptes', ['acompte', 'instalment', 'installment']],
+  ['lettres-arc', ['lettre arc', 'lettres arc', 'cra letter', 'agence du revenu']],
+  ['lettres-rq', ['lettre rq', 'lettres rq', 'revenu quebec letter', 'lettre revenu']],
+  ['lettres-employeur', ['employeur', 'employer letter']],
+  ['lettres-proprio', ['proprietaire', 'proprio', 'locataire', 'landlord', 'tenant letter']],
+];
+function normalizeChatText(s) {
+  return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+function chatPrice(id) {
+  const p = PRODUCTS[id];
+  return formatCAD(p.priceCents) + (p.recurring ? '/mois' : '');
+}
+function chatReply(rawMessage, lang) {
+  const en = lang === 'en';
+  const t = normalizeChatText(rawMessage);
+  const has = (...words) => words.some((w) => t.includes(w));
+  const disclaimer = en
+    ? 'Everything here is general information only, not personalized advice, with no guarantee of a refund or of not being audited. The calculator gives an estimate only and is not CRA-certified.'
+    : 'Tout ici est de l\'information générale seulement, pas un conseil personnalisé, sans garantie de remboursement ni d\'absence d\'audit. Le calculateur donne une estimation seulement et n\'est pas certifié ARC.';
+  const paymentLine = en
+    ? 'Payment: Interac e-Transfer to ' + INTERAC_EMAIL + ' (autodeposit, no security question). In the transfer message, always write your order reference + your email (e.g. PRO-XXXXXX — you@example.com). Delivery by email after King confirms payment (Release docs button) — no automatic delivery before payment.'
+    : 'Paiement : virement Interac à ' + INTERAC_EMAIL + ' (dépôt automatique, aucune question de sécurité). Dans le message du virement, indiquez toujours votre référence de commande + votre courriel (ex. PRO-XXXXXX — vous@exemple.com). Livraison par courriel après confirmation du paiement par King (bouton Release docs) — aucune livraison automatique avant le paiement.';
+  const contactLine = en ? 'For anything else, write to ' + OWNER_EMAIL + '.'
+    : 'Pour toute autre question, écrivez à ' + OWNER_EMAIL + '.';
+  const aboLine = en
+    ? 'Subscriptions are manual: one Interac payment per month (Essential $29.99, PRO $59.99, Premium $99.99, taxes included), 30-day member access each time, no automatic renewal and no card charge.'
+    : 'Les abonnements sont manuels : un virement Interac par mois (Essentiel 29,99 $, PRO 59,99 $, Premium 99,99 $, taxes incluses), accès membre de 30 jours chaque fois, aucun renouvellement automatique ni prélèvement sur une carte.';
+  const formationLine = en
+    ? 'The Complete Tax Training (' + chatPrice('formation') + ' CAD, taxes included) is 6 modules: narrated video lessons (commented slides, in French and English) plus detailed written modules, 365-day access.'
+    : 'La Formation impôts complète (' + chatPrice('formation') + ' CAD, taxes incluses) comprend 6 modules : leçons vidéo narrées (diapositives commentées, en français et en anglais) + modules écrits détaillés, accès 365 jours.';
+
+  if (/\b\d{3}[- ]?\d{3}[- ]?\d{3}\b/.test(rawMessage)) {
+    return en
+      ? 'Please do not send your SIN (***-***-***) or other sensitive numbers in this chat — they are not needed here. ' + contactLine
+      : 'Ne transmettez pas votre NAS (***-***-***) ni d\'autres numéros sensibles dans ce clavardage — ils ne sont pas nécessaires ici. ' + contactLine;
+  }
+  if (has('politique de remboursement', 'refund policy', 'annuler', 'annulation', 'cancel', 'rembourser mon achat', 'refund my purchase', 'refund my order')) {
+    return en
+      ? 'For a refund or cancellation request about an order, please write to ' + OWNER_EMAIL + ' with your order reference and we will reply by email. No refund is guaranteed.'
+      : 'Pour une demande de remboursement ou d\'annulation d\'une commande, écrivez à ' + OWNER_EMAIL + ' avec votre référence de commande et nous répondrons par courriel. Aucun remboursement n\'est garanti.';
+  }
+  if (has('garanti', 'guarantee', 'conseil personnalise', 'personalized advice', 'personal advice',
+    'ma situation', 'my situation', 'combien je vais recevoir', 'how much will i get',
+    'how much will i receive', 'devrais-je', 'should i', 'mon cas', 'my case', 'fais mes impots', 'do my taxes', 'produire ma declaration')) {
+    return disclaimer + ' ' + (en
+      ? 'I can only help with LIGNE 15000 PRO products, prices, Interac payment and delivery. '
+      : 'Je peux seulement aider avec les produits LIGNE 15000 PRO, les prix, le paiement Interac et la livraison. ') + contactLine;
+  }
+  if (has('abonnement', 'subscription', 'mensuel', 'monthly', 'renouvel', 'renew')) {
+    return aboLine + '\n' + paymentLine;
+  }
+  for (const [id, keywords] of CHAT_KEYWORDS) {
+    if (has(...keywords)) {
+      const p = PRODUCTS[id];
+      const extra = id === 'formation' ? '\n' + formationLine
+        : id === 'calculateur'
+          ? (en ? '\n30-day access, printable PDF report (print to PDF) + optional email report. Estimate only, not CRA-certified.'
+                : '\nAccès 30 jours, rapport imprimable en PDF + envoi du rapport par courriel en option. Estimation seulement, pas certifié ARC.')
+          : p.tier ? '\n' + aboLine : '';
+      return (en ? p.nameEn : p.name) + ' — ' + chatPrice(id) + ' CAD, ' +
+        (en ? 'taxes included.' : 'taxes incluses.') + extra + '\n' + paymentLine + '\n' + disclaimer;
+    }
+  }
+  if (has('excel', 'template', 'modele excel', 'spreadsheet')) {
+    return (en
+      ? 'Excel templates (taxes included): Self-Employed ' + chatPrice('excel-autonome') + ', Rental ' + chatPrice('excel-locatif') +
+        ', Budget ' + chatPrice('excel-budget') + ', Instalments ' + chatPrice('excel-acomptes') +
+        ', or the 4-template pack ' + chatPrice('pack-excel') + '.\n'
+      : 'Templates Excel (taxes incluses) : Autonome ' + chatPrice('excel-autonome') + ', Locatif ' + chatPrice('excel-locatif') +
+        ', Budget ' + chatPrice('excel-budget') + ', Acomptes ' + chatPrice('excel-acomptes') +
+        ', ou le pack des 4 templates ' + chatPrice('pack-excel') + '.\n') + paymentLine;
+  }
+  if (has('lettre', 'letter')) {
+    return (en
+      ? 'Letter template sets (taxes included): CRA, Revenu Québec, Employer, Landlord/Tenant — ' + chatPrice('lettres-arc') +
+        ' each, or the 4-set pack ' + chatPrice('pack-lettres') + '.\n'
+      : 'Modèles de lettres (taxes incluses) : ARC, Revenu Québec, Employeur, Propriétaire/locataire — ' + chatPrice('lettres-arc') +
+        ' chaque, ou le pack des 4 ensembles ' + chatPrice('pack-lettres') + '.\n') + paymentLine;
+  }
+  if (has('prix', 'price', 'combien', 'cout', 'cost', 'liste', 'list', 'catalogue', 'catalog',
+    'produits', 'products', 'offrez', 'offer', 'quels produits')) {
+    const list = Object.values(PRODUCTS).map((p) =>
+      '• ' + (en ? p.nameEn : p.name) + ' — ' + chatPrice(p.id)).join('\n');
+    return (en ? 'LIGNE 15000 PRO catalogue (CAD, taxes included):\n' : 'Catalogue LIGNE 15000 PRO (CAD, taxes incluses) :\n') +
+      list + '\n' + aboLine + '\n' + paymentLine;
+  }
+  if (has('interac', 'payer', 'paiement', 'virement', 'pay', 'payment', 'e-transfer', 'etransfer', 'carte de credit', 'credit card')) {
+    return paymentLine + '\n' + (en
+      ? 'Place your order on this site first to get your PRO-XXXXXX reference, then send the exact total shown.'
+      : 'Passez d\'abord votre commande sur ce site pour obtenir votre référence PRO-XXXXXX, puis envoyez le total exact affiché.');
+  }
+  if (has('livraison', 'delai', 'recevoir', 'quand', 'delivery', 'when', 'receive', 'instant', 'acces', 'access')) {
+    return (en
+      ? 'Delivery is by email after King confirms your Interac payment (Release docs button): download links valid 14 days, calculator 30 days (bundle: 1 year), training 365 days, subscription member page 30 days. No automatic delivery before payment.\n'
+      : 'La livraison se fait par courriel après confirmation de votre paiement Interac par King (bouton Release docs) : liens de téléchargement valides 14 jours, calculateur 30 jours (bundle : 1 an), formation 365 jours, page membre d\'abonnement 30 jours. Aucune livraison automatique avant le paiement.\n') + paymentLine;
+  }
+  if (has('commander', 'acheter', 'order', 'buy', 'comment ca marche', 'how it works', 'how do i')) {
+    return en
+      ? 'To order: 1) choose your product(s) on this site and submit the order form to get your PRO-XXXXXX reference; 2) send the Interac e-Transfer for the exact total to ' + INTERAC_EMAIL + ' (autodeposit) with your reference + email in the transfer message; 3) after King confirms payment, your access/download links arrive by email.'
+      : 'Pour commander : 1) choisissez votre ou vos produits sur ce site et envoyez le formulaire pour obtenir votre référence PRO-XXXXXX; 2) envoyez le virement Interac du total exact à ' + INTERAC_EMAIL + ' (dépôt automatique) avec votre référence + votre courriel dans le message du virement; 3) après confirmation du paiement par King, vos liens d\'accès/téléchargement arrivent par courriel.';
+  }
+  if (has('taxe', 'tax', 'tps', 'tvq', 'gst', 'qst', 'incluse', 'included')) {
+    return en
+      ? 'Yes — every price on LIGNE 15000 PRO is in CAD with taxes included, subscriptions included (manual monthly Interac).'
+      : 'Oui — tous les prix sur LIGNE 15000 PRO sont en CAD, taxes incluses, abonnements compris (Interac manuel mensuel).';
+  }
+  if (has('contact', 'courriel', 'email', 'telephone', 'phone', 'joindre', 'reach')) {
+    return en
+      ? 'You can reach LIGNE 15000 PRO by email at ' + OWNER_EMAIL + '. Access links are delivered to the email you give when ordering, after payment is confirmed.'
+      : 'Vous pouvez joindre LIGNE 15000 PRO par courriel à ' + OWNER_EMAIL + '. Les liens d\'accès sont livrés au courriel indiqué lors de la commande, après confirmation du paiement.';
+  }
+  if (/^\s*(bonjour|salut|bonsoir|hello|hi|hey)\b/.test(t) || has('merci', 'thank')) {
+    return en
+      ? 'Hello! I can help with LIGNE 15000 PRO: the calculator, Excel templates, training (narrated videos FR/EN + written modules), letter templates, subscriptions and the all-in-one bundle, plus Interac payment and delivery. What would you like to know?'
+      : 'Bonjour! Je peux vous aider avec LIGNE 15000 PRO : calculateur, templates Excel, formation (vidéos narrées FR/EN + modules écrits), modèles de lettres, abonnements et bundle tout-en-un, plus le paiement Interac et la livraison. Que voulez-vous savoir?';
+  }
+  if (has('impot', 'tax return', 'declaration', 'deduction', 'credit', 'revenu', 'income', 'arc', 'cra', 'revenu quebec')) {
+    return (en
+      ? 'LIGNE 15000 PRO sells digital tax tools: refund calculator, Excel templates, a complete training (narrated videos FR/EN + written modules), letter templates, monthly subscriptions and an all-in-one bundle — prices taxes included. Tell me what you need and I will give you the matching product and price. '
+      : 'LIGNE 15000 PRO vend des outils fiscaux numériques : calculateur de remboursement, templates Excel, formation complète (vidéos narrées FR/EN + modules écrits), modèles de lettres, abonnements mensuels et bundle tout-en-un — prix taxes incluses. Dites-moi ce qu\'il vous faut et je vous donnerai le produit et le prix correspondants. ') + disclaimer;
+  }
+  return en
+    ? 'Sorry, I can only answer questions about LIGNE 15000 PRO: products and prices (taxes included), the calculator, Excel templates, training, letters, subscriptions, the all-in-one bundle, Interac payment to ' + INTERAC_EMAIL + ', and delivery after payment confirmation. ' + contactLine
+    : 'Désolé, je peux seulement répondre aux questions sur LIGNE 15000 PRO : produits et prix (taxes incluses), calculateur, templates Excel, formation, lettres, abonnements, bundle tout-en-un, paiement Interac à ' + INTERAC_EMAIL + ' et livraison après confirmation du paiement. ' + contactLine;
+}
+function handleChat(req, res) {
+  return readJsonBody(req, res, (payload) => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return sendJson(res, 400, { ok: false, error: 'Requête invalide.' });
+    }
+    if (honeypotTripped(payload)) { recordSuspicious(req, 'honeypot'); return sendJson(res, 400, SECURITY_GENERIC); }
+    if (containsAttack(payload, 0)) { recordSuspicious(req, 'attack_pattern'); return sendJson(res, 400, SECURITY_GENERIC); }
+    const lang = payload.lang === 'en' ? 'en' : 'fr';
+    const message = typeof payload.message === 'string' ? payload.message.trim() : '';
+    if (!message || message.length > 500) {
+      return sendJson(res, 400, {
+        ok: false,
+        error: lang === 'en' ? 'Message required (500 characters maximum).' : 'Message requis (500 caractères maximum).',
+      });
+    }
+    return sendJson(res, 200, { ok: true, reply: chatReply(message, lang) });
+  });
+}
+
+// --- Static + routing -------------------------------------------------------
+function serveStatic(req, res, urlPath) {
+  const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+  let decoded;
+  try { decoded = decodeURIComponent(rel); }
+  catch { res.writeHead(400, securityHeaders()); return res.end('Bad request'); }
+  const filePath = path.normalize(path.join(PUBLIC_DIR, decoded));
+  if (filePath !== PUBLIC_DIR && !filePath.startsWith(PUBLIC_DIR + path.sep)) {
+    res.writeHead(403, securityHeaders());
+    return res.end('Forbidden');
+  }
+  fs.stat(filePath, (err, stat) => {
+    if (err || !stat.isFile()) {
+      res.writeHead(404, { ...securityHeaders(), 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Page introuvable</title><p>Page introuvable. <a href="/">Retour à LIGNE 15000 PRO</a></p>');
+    }
+    const type = MIME[path.extname(filePath).toLowerCase()];
+    if (!type) { res.writeHead(404, securityHeaders()); return res.end('Not found'); }
+    res.writeHead(200, {
+      ...securityHeaders(), 'Content-Type': type,
+      'Content-Length': stat.size, 'Cache-Control': 'no-cache',
+    });
+    if (req.method === 'HEAD') return res.end();
+    fs.createReadStream(filePath).pipe(res);
+  });
+}
+const server = http.createServer((req, res) => {
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); }
+  catch { res.writeHead(400, securityHeaders()); return res.end('Bad request'); }
+  const pathname = url.pathname;
+  if (isProbePath(pathname)) {
+    recordSuspicious(req, 'path_probe');
+    return sendJson(res, 404, { ok: false, error: 'Introuvable.' });
+  }
+  if (pathname.startsWith('/api/') && isBlocked(req)) {
+    return sendJson(res, 429, { ok: false, error: 'Trop de requêtes suspectes. Réessayez plus tard.' });
+  }
+  if (pathname.startsWith('/api/') && rateLimited(req, res, 'api', 600, 10 * 60 * 1000)) return;
+
+  if (pathname === '/health') {
+    if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    let placeholder = null;
+    try { placeholder = loadContent().placeholders.length > 0; } catch { placeholder = null; }
+    return sendJson(res, 200, {
+      ok: true, storage: 'email_only', orders_stored: false,
+      email_configured: emailjsConfigured(), chat: true,
+      release_configured: releaseConfigured(), content_placeholder: placeholder,
+    });
+  }
+  if (pathname === '/api/products') {
+    if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    return sendJson(res, 200, {
+      ok: true, currency: 'CAD', taxesIncluded: true,
+      products: Object.values(PRODUCTS).map((p) => ({
+        id: p.id, name: p.name, nameEn: p.nameEn, kind: p.kind,
+        price: p.priceCents / 100, priceFormatted: formatCAD(p.priceCents) + (p.recurring ? '/mois' : ''),
+        recurring: p.recurring || null,
+      })),
+    });
+  }
+  if (pathname === '/api/order') {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    if (rateLimited(req, res, 'order', 10, 15 * 60 * 1000)) return;
+    return handleOrder(req, res);
+  }
+  if (pathname === '/api/chat') {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    if (rateLimited(req, res, 'chat', 20, 60 * 1000)) return;
+    return handleChat(req, res);
+  }
+  if (pathname === '/api/calc') {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    if (rateLimited(req, res, 'calc', 60, 15 * 60 * 1000)) return;
+    return handleCalcApi(req, res);
+  }
+  if (pathname === '/release') {
+    if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    if (rateLimited(req, res, 'release', 30, 15 * 60 * 1000)) return;
+    return handleReleaseGet(req, res, url);
+  }
+  if (pathname === '/release/confirm') {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    if (rateLimited(req, res, 'release', 30, 15 * 60 * 1000)) return;
+    return handleReleaseConfirm(req, res);
+  }
+  if (pathname === '/download') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    if (rateLimited(req, res, 'download', 120, 15 * 60 * 1000)) return;
+    return handleDownload(req, res, url);
+  }
+  if (pathname === '/membre') {
+    if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    if (rateLimited(req, res, 'access', 120, 15 * 60 * 1000)) return;
+    return handleMember(req, res, url);
+  }
+  if (pathname === '/calculateur') {
+    if (rateLimited(req, res, 'access', 120, 15 * 60 * 1000)) return;
+    if (req.method === 'GET') return handleCalcGet(req, res, url);
+    if (req.method === 'POST') return handleCalcPost(req, res, url);
+    return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+  }
+  if (pathname === '/cours') {
+    if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    if (rateLimited(req, res, 'access', 120, 15 * 60 * 1000)) return;
+    return handleCoursIndex(req, res, url);
+  }
+  const moduleMatch = /^\/cours\/module-([1-6])$/.exec(pathname);
+  if (moduleMatch) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    if (rateLimited(req, res, 'access', 120, 15 * 60 * 1000)) return;
+    return handleCoursModule(req, res, url, Number(moduleMatch[1]));
+  }
+  const videoMatch = /^\/video\/module-([1-6])-(fr|en)\.mp4$/.exec(pathname);
+  if (videoMatch) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    if (rateLimited(req, res, 'video', 600, 15 * 60 * 1000)) return;
+    return handleVideo(req, res, url, Number(videoMatch[1]), videoMatch[2]);
+  }
+  if (pathname.startsWith('/api/') || pathname.startsWith('/video/') || pathname.startsWith('/cours/')) {
+    return sendJson(res, 404, { ok: false, error: 'Route introuvable.' });
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, securityHeaders());
+    return res.end('Method not allowed');
+  }
+  return serveStatic(req, res, pathname);
+});
+server.headersTimeout = 10000;
+server.requestTimeout = 30000;
+server.keepAliveTimeout = 5000;
+server.maxHeadersCount = 100;
+if (require.main === module) {
+  server.listen(PORT, HOST, () => {
+    console.log('LIGNE 15000 PRO en écoute sur http://' + HOST + ':' + PORT);
+  });
+}
+module.exports = {
+  server, PRODUCTS, EXCEL_IDS, LETTRES_IDS, ITEM_FILES, entitlementsFor, tierScope,
+  validateOrder, buildOrderResponse, formatCAD, chatReply, emailjsConfigured,
+  signToken, verifyToken, releaseConfigured, estimateTax, buildClientLinks,
+};

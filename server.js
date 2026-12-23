@@ -1,6 +1,6 @@
 'use strict';
 /**
- * LIGNE 15000 PRO — outils fiscaux numériques (Québec / fédéral)
+ * TEMPRO — outils fiscaux numériques (Québec / fédéral)
  * Plain Node.js http server, zero external dependencies.
  *
  * Order model: email-only. NO database, NO order storage, NO IP logging.
@@ -197,7 +197,7 @@ async function sendEmailJS({ name, email, replyTo, subject, message, htmlMessage
     template_id: process.env.EMAILJS_TEMPLATE_ID,
     user_id: process.env.EMAILJS_PUBLIC_KEY,
     template_params: {
-      name: name || 'LIGNE 15000 PRO',
+      name: name || 'TEMPRO',
       email: email && EMAIL_RE.test(email) ? email : validReply,
       reply_to: validReply,
       to_email: toEmail && EMAIL_RE.test(toEmail) ? toEmail : OWNER_EMAIL,
@@ -253,14 +253,14 @@ function alertSecurity(type, count) {
   const logFallback = () => console.warn('LIGNE15000PRO security alert (log-only): type=' + safeType +
     ' count=' + safeCount + ' at=' + new Date(now).toISOString() + ' block=30min');
   if (!emailjsConfigured()) return logFallback();
-  const subject = 'Alerte sécurité LIGNE 15000 PRO — ' + safeType;
-  const message = ['Alerte de sécurité LIGNE 15000 PRO', '',
+  const subject = 'Alerte sécurité TEMPRO — ' + safeType;
+  const message = ['Alerte de sécurité TEMPRO', '',
     'Type d\'événement : ' + safeType,
     'Nombre d\'événements suspects : ' + safeCount,
     'Blocage : 30 minutes', '',
     'Aucune adresse IP ni donnée client n\'est conservée ou transmise.'].join('\n');
   sendEmailJS({
-    name: 'LIGNE 15000 PRO', email: OWNER_EMAIL, replyTo: OWNER_EMAIL, subject, message,
+    name: 'TEMPRO', email: OWNER_EMAIL, replyTo: OWNER_EMAIL, subject, message,
     htmlMessage: buildHtmlEmail(subject, [{
       title: 'Alerte de sécurité',
       rows: [['Type d\'événement', safeType], ['Nombre d\'événements suspects', String(safeCount)],
@@ -613,7 +613,7 @@ function buildOrderResponse(order) {
   const interacMessage = reference + ' — ' + order.email;
   const hasAbo = order.lines.some((l) => PRODUCTS[l.id].tier);
   const mailLines = [
-    'Bonjour,', '', 'Je passe une commande sur LIGNE 15000 PRO.', '',
+    'Bonjour,', '', 'Je passe une commande sur TEMPRO.', '',
     'Référence de commande : ' + reference,
     'Nom : ' + order.name,
     'Courriel de livraison : ' + order.email, '',
@@ -626,7 +626,7 @@ function buildOrderResponse(order) {
     ...(hasAbo ? ['Abonnement : je comprends que c’est un paiement Interac manuel chaque mois, sans renouvellement automatique.'] : []),
   ];
   const mailto = 'mailto:' + INTERAC_EMAIL +
-    '?subject=' + encodeURIComponent('Commande ' + reference + ' — LIGNE 15000 PRO') +
+    '?subject=' + encodeURIComponent('Commande ' + reference + ' — TEMPRO') +
     '&body=' + encodeURIComponent(mailLines.join('\n'));
   const delivery = 'Livraison par courriel à ' + order.email +
     ' après confirmation du paiement par King (bouton « Release docs ») : liens de téléchargement ' +
@@ -671,7 +671,7 @@ function readJsonBody(req, res, onPayload) {
   req.on('error', () => { if (!res.headersSent) sendJson(res, 400, { ok: false, error: 'Requête invalide.' }); });
 }
 async function sendOrderEmail(response) {
-  const subject = 'Commande ' + response.reference + ' — LIGNE 15000 PRO';
+  const subject = 'Commande ' + response.reference + ' — TEMPRO';
   const itemLines = response.items.map(
     (l) => '- ' + l.name + ' x' + l.qty + ' — ' + formatCAD(Math.round(l.lineTotal * 100)));
   let releaseSection = null, releaseLines = [];
@@ -692,7 +692,7 @@ async function sendOrderEmail(response) {
     };
   }
   const message = [
-    'Nouvelle commande LIGNE 15000 PRO', '',
+    'Nouvelle commande TEMPRO', '',
     'Référence de commande : ' + response.reference,
     'Nom : ' + response.name,
     'Courriel de livraison : ' + response.email, '',
@@ -748,7 +748,7 @@ function simplePage(title, inner, status) {
   return {
     status: status || 200,
     html: '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<title>' + escapeHtml(title) + ' — LIGNE 15000 PRO</title>' +
+      '<title>' + escapeHtml(title) + ' — TEMPRO</title>' +
       '<style>body{font-family:Arial,sans-serif;background:#eef2f7;margin:0;padding:24px 12px;color:#1a2733}' +
       '.card{max-width:760px;margin:0 auto;background:#fff;border-radius:12px;padding:28px;border:1px solid #d7e1ec}' +
       'h1{color:#0a2342;font-size:24px}h2{color:#0a2342;font-size:18px;margin-top:26px}' +
@@ -853,7 +853,7 @@ function handleReleaseConfirm(req, res) {
         '<h1>Envoi non configuré</h1><p>Le courriel automatique n\'est pas configuré sur le serveur. Contactez le client manuellement à ' + escapeHtml(payload.e) + '.</p>', 503));
     }
     const links = buildClientLinks(payload);
-    const subject = 'Vos accès LIGNE 15000 PRO — ' + payload.r;
+    const subject = 'Vos accès TEMPRO — ' + payload.r;
     const message = [
       'Bonjour ' + (payload.n || '') + ',', '',
       'Merci pour votre commande ' + payload.r + '. Voici vos accès (gardez ce courriel) :', '',
@@ -869,7 +869,7 @@ function handleReleaseConfirm(req, res) {
       'Aucune garantie de remboursement ni d\'absence d\'audit.</p></div>';
     try {
       await sendEmailJS({
-        name: 'LIGNE 15000 PRO', email: OWNER_EMAIL, replyTo: OWNER_EMAIL, toEmail: payload.e,
+        name: 'TEMPRO', email: OWNER_EMAIL, replyTo: OWNER_EMAIL, toEmail: payload.e,
         subject, message,
         htmlMessage: buildHtmlEmail(subject, [{ title: '🚀 Vos accès', rows: [['Commande', payload.r]], raw }]),
       });
@@ -1107,7 +1107,7 @@ async function maybeEmailCalcReport(result, reportEmail) {
   const message = ['Rapport d\'estimation — Calculateur remboursement PRO', '',
     ...rows.map((r) => r[0] + ' : ' + r[1]), '', ...result.notes].join('\n');
   await sendEmailJS({
-    name: 'LIGNE 15000 PRO', email: OWNER_EMAIL, replyTo: OWNER_EMAIL, toEmail: reportEmail,
+    name: 'TEMPRO', email: OWNER_EMAIL, replyTo: OWNER_EMAIL, toEmail: reportEmail,
     subject, message,
     htmlMessage: buildHtmlEmail(subject, [{ title: '🧮 Estimation 2025', rows }]),
   });
@@ -1262,7 +1262,7 @@ function handleVideo(req, res, url, n, lang) {
   return stream.pipe(res);
 }
 
-// --- Chat robot (stateless, LIGNE 15000 PRO context ONLY) -------------------
+// --- Chat robot (stateless, TEMPRO context ONLY) -------------------
 const CHAT_KEYWORDS = [
   ['bundle-pro', ['tout-en-un', 'tout en un', 'bundle pro', 'all-in-one', 'all in one']],
   ['abo-premium', ['premium']],
@@ -1321,8 +1321,8 @@ function chatReply(rawMessage, lang) {
     'ma situation', 'my situation', 'combien je vais recevoir', 'how much will i get',
     'how much will i receive', 'devrais-je', 'should i', 'mon cas', 'my case', 'fais mes impots', 'do my taxes', 'produire ma declaration')) {
     return disclaimer + ' ' + (en
-      ? 'I can only help with LIGNE 15000 PRO products, prices, Interac payment and delivery. '
-      : 'Je peux seulement aider avec les produits LIGNE 15000 PRO, les prix, le paiement Interac et la livraison. ') + contactLine;
+      ? 'I can only help with TEMPRO products, prices, Interac payment and delivery. '
+      : 'Je peux seulement aider avec les produits TEMPRO, les prix, le paiement Interac et la livraison. ') + contactLine;
   }
   if (has('abonnement', 'subscription', 'mensuel', 'monthly', 'renouvel', 'renew')) {
     return aboLine + '\n' + paymentLine;
@@ -1359,7 +1359,7 @@ function chatReply(rawMessage, lang) {
     'produits', 'products', 'offrez', 'offer', 'quels produits')) {
     const list = Object.values(PRODUCTS).map((p) =>
       '• ' + (en ? p.nameEn : p.name) + ' — ' + chatPrice(p.id)).join('\n');
-    return (en ? 'LIGNE 15000 PRO catalogue (CAD, taxes included):\n' : 'Catalogue LIGNE 15000 PRO (CAD, taxes incluses) :\n') +
+    return (en ? 'TEMPRO catalogue (CAD, taxes included):\n' : 'Catalogue TEMPRO (CAD, taxes incluses) :\n') +
       list + '\n' + aboLine + '\n' + paymentLine;
   }
   if (has('interac', 'payer', 'paiement', 'virement', 'pay', 'payment', 'e-transfer', 'etransfer', 'carte de credit', 'credit card')) {
@@ -1379,27 +1379,27 @@ function chatReply(rawMessage, lang) {
   }
   if (has('taxe', 'tax', 'tps', 'tvq', 'gst', 'qst', 'incluse', 'included')) {
     return en
-      ? 'Yes — every price on LIGNE 15000 PRO is in CAD with taxes included, subscriptions included (manual monthly Interac).'
-      : 'Oui — tous les prix sur LIGNE 15000 PRO sont en CAD, taxes incluses, abonnements compris (Interac manuel mensuel).';
+      ? 'Yes — every price on TEMPRO is in CAD with taxes included, subscriptions included (manual monthly Interac).'
+      : 'Oui — tous les prix sur TEMPRO sont en CAD, taxes incluses, abonnements compris (Interac manuel mensuel).';
   }
   if (has('contact', 'courriel', 'email', 'telephone', 'phone', 'joindre', 'reach')) {
     return en
-      ? 'You can reach LIGNE 15000 PRO by email at ' + OWNER_EMAIL + '. Access links are delivered to the email you give when ordering, after payment is confirmed.'
-      : 'Vous pouvez joindre LIGNE 15000 PRO par courriel à ' + OWNER_EMAIL + '. Les liens d\'accès sont livrés au courriel indiqué lors de la commande, après confirmation du paiement.';
+      ? 'You can reach TEMPRO by email at ' + OWNER_EMAIL + '. Access links are delivered to the email you give when ordering, after payment is confirmed.'
+      : 'Vous pouvez joindre TEMPRO par courriel à ' + OWNER_EMAIL + '. Les liens d\'accès sont livrés au courriel indiqué lors de la commande, après confirmation du paiement.';
   }
   if (/^\s*(bonjour|salut|bonsoir|hello|hi|hey)\b/.test(t) || has('merci', 'thank')) {
     return en
-      ? 'Hello! I can help with LIGNE 15000 PRO: the calculator, Excel templates, training (narrated videos FR/EN + written modules), letter templates, subscriptions and the all-in-one bundle, plus Interac payment and delivery. What would you like to know?'
-      : 'Bonjour! Je peux vous aider avec LIGNE 15000 PRO : calculateur, templates Excel, formation (vidéos narrées FR/EN + modules écrits), modèles de lettres, abonnements et bundle tout-en-un, plus le paiement Interac et la livraison. Que voulez-vous savoir?';
+      ? 'Hello! I can help with TEMPRO: the calculator, Excel templates, training (narrated videos FR/EN + written modules), letter templates, subscriptions and the all-in-one bundle, plus Interac payment and delivery. What would you like to know?'
+      : 'Bonjour! Je peux vous aider avec TEMPRO : calculateur, templates Excel, formation (vidéos narrées FR/EN + modules écrits), modèles de lettres, abonnements et bundle tout-en-un, plus le paiement Interac et la livraison. Que voulez-vous savoir?';
   }
   if (has('impot', 'tax return', 'declaration', 'deduction', 'credit', 'revenu', 'income', 'arc', 'cra', 'revenu quebec')) {
     return (en
-      ? 'LIGNE 15000 PRO sells digital tax tools: refund calculator, Excel templates, a complete training (narrated videos FR/EN + written modules), letter templates, monthly subscriptions and an all-in-one bundle — prices taxes included. Tell me what you need and I will give you the matching product and price. '
-      : 'LIGNE 15000 PRO vend des outils fiscaux numériques : calculateur de remboursement, templates Excel, formation complète (vidéos narrées FR/EN + modules écrits), modèles de lettres, abonnements mensuels et bundle tout-en-un — prix taxes incluses. Dites-moi ce qu\'il vous faut et je vous donnerai le produit et le prix correspondants. ') + disclaimer;
+      ? 'TEMPRO sells digital tax tools: refund calculator, Excel templates, a complete training (narrated videos FR/EN + written modules), letter templates, monthly subscriptions and an all-in-one bundle — prices taxes included. Tell me what you need and I will give you the matching product and price. '
+      : 'TEMPRO vend des outils fiscaux numériques : calculateur de remboursement, templates Excel, formation complète (vidéos narrées FR/EN + modules écrits), modèles de lettres, abonnements mensuels et bundle tout-en-un — prix taxes incluses. Dites-moi ce qu\'il vous faut et je vous donnerai le produit et le prix correspondants. ') + disclaimer;
   }
   return en
-    ? 'Sorry, I can only answer questions about LIGNE 15000 PRO: products and prices (taxes included), the calculator, Excel templates, training, letters, subscriptions, the all-in-one bundle, Interac payment to ' + INTERAC_EMAIL + ', and delivery after payment confirmation. ' + contactLine
-    : 'Désolé, je peux seulement répondre aux questions sur LIGNE 15000 PRO : produits et prix (taxes incluses), calculateur, templates Excel, formation, lettres, abonnements, bundle tout-en-un, paiement Interac à ' + INTERAC_EMAIL + ' et livraison après confirmation du paiement. ' + contactLine;
+    ? 'Sorry, I can only answer questions about TEMPRO: products and prices (taxes included), the calculator, Excel templates, training, letters, subscriptions, the all-in-one bundle, Interac payment to ' + INTERAC_EMAIL + ', and delivery after payment confirmation. ' + contactLine
+    : 'Désolé, je peux seulement répondre aux questions sur TEMPRO : produits et prix (taxes incluses), calculateur, templates Excel, formation, lettres, abonnements, bundle tout-en-un, paiement Interac à ' + INTERAC_EMAIL + ' et livraison après confirmation du paiement. ' + contactLine;
 }
 function handleChat(req, res) {
   return readJsonBody(req, res, (payload) => {
@@ -1434,7 +1434,7 @@ function serveStatic(req, res, urlPath) {
   fs.stat(filePath, (err, stat) => {
     if (err || !stat.isFile()) {
       res.writeHead(404, { ...securityHeaders(), 'Content-Type': 'text/html; charset=utf-8' });
-      return res.end('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Page introuvable</title><p>Page introuvable. <a href="/">Retour à LIGNE 15000 PRO</a></p>');
+      return res.end('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Page introuvable</title><p>Page introuvable. <a href="/">Retour à TEMPRO</a></p>');
     }
     const type = MIME[path.extname(filePath).toLowerCase()];
     if (!type) { res.writeHead(404, securityHeaders()); return res.end('Not found'); }
@@ -1556,7 +1556,7 @@ server.keepAliveTimeout = 5000;
 server.maxHeadersCount = 100;
 if (require.main === module) {
   server.listen(PORT, HOST, () => {
-    console.log('LIGNE 15000 PRO en écoute sur http://' + HOST + ':' + PORT);
+    console.log('TEMPRO en écoute sur http://' + HOST + ':' + PORT);
   });
 }
 module.exports = {

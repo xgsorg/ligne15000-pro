@@ -21,7 +21,7 @@ const PRODUCTS = {
   'bundle-pro': { name: 'Tout-en-un PRO', nameEn: 'PRO All-in-One', price: 499.99 },
 };
 const I18N_EN = {
-  navAria: 'Main navigation', navProducts: 'Products', navHow: 'How it works', navOrder: 'Order',
+  navAria: 'Main navigation', navProducts: 'Products', navHow: 'How it works', navOrder: 'Order', navSignIn: 'Sign in',
   brandSub: 'Digital tax studio', heroEyebrow: 'Digital tax studio · Québec & federal',
   heroTitle: 'Your numbers.<br>Your refund.<br><span class="hero-accent">Your head start.</span>',
   heroSub: 'A tax-tool studio by a preparer: <strong>calculator</strong>, <strong>Excel templates</strong>, <strong>FR/EN video training</strong> and <strong>ready-to-send letters</strong>. CAD prices, <strong>taxes included</strong>, pay by Interac.',

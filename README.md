@@ -158,3 +158,46 @@ avec le nouveau secret (`.pro-secret.local`). Au déploiement, remplacer
 déploiement** que les nouveaux `content.enc` + `videos.enc.part1..4`,
 sinon vidéos/téléchargements/tokens casseront. Les anciens liens
 Release/membre émis avant ce changement ne fonctionneront plus.
+
+## Ajouts 2026-12-23 (2e vague) — lettres USA, formation USA, REER/CELI + hypothèque
+
+Prix équilibrés, **taxes incluses partout (CAD et USD)** :
+
+- **Lettres USA** (anglais, 6 lettres par ensemble, HTML imprimable dans
+  `content.enc`, clés `lettres-usa/*.html`, sources
+  `../digital-pro-content/lettres-usa/`) : IRS, Employeur/paie,
+  Propriétaire/locataire, agence fiscale d'État — **34,99 $US ch.**,
+  pack des 4 (24 lettres) **89,99 $US**. Incluses dès l'abonnement USA
+  Essentiel et dans le tout-en-un USA.
+- **Formation USA** `formation-usa` **179,99 $US** : **4 modules vidéo
+  narrés EN** (diapositives commentées + voix Piper en_US-amy, sous-titres,
+  pas de présentateur humain ; pipeline `../digital-pro-content/videos/
+  build_usa.py` + `content_usa.py`) + 4 modules écrits
+  (`cours-usa/module-*.html` dans `content.enc`), accès 365 jours.
+  Routes : `/cours-usa`, `/cours-usa/module-1..4`,
+  `/video/usa-module-1..4-en.mp4` (token `cours-usa`, Range 206).
+  Incluse dans l'abonnement USA Premium et le tout-en-un USA (399,99 $US,
+  prix inchangé). Vidéos dans `videos.enc.part1..5` : **16 MP4** au total
+  (12 CA FR/EN + 4 USA EN), 854x480.
+- **Calculateur REER/CELI** `calculateur-reer-celi` **39,99 $**/30 jours
+  (`/calculateur-reer-celi`, API `/api/calc-reer-celi`) : projection
+  jusqu'à la retraite, remboursement REER, valeur après impôt, rapport
+  imprimable + courriel. Projection seulement, pas un avis financier.
+- **Calculateur hypothécaire** `calculateur-hypotheque` **39,99 $**/30 jours
+  (`/calculateur-hypotheque`, API `/api/calc-hypotheque`) : paiement
+  canadien (composition semi-annuelle), assurance prêt < 20 % de mise,
+  stress test max(taux+2 %, 5,25 %), ratios ABD/ATD, intérêts totaux,
+  rapport imprimable + courriel. Estimation seulement, pas une approbation.
+- **Pack calculateurs finance** `pack-calculateurs-finance` **64,99 $**
+  (les deux, 30 jours). Inclus dans l'abonnement PRO/Premium (page membre)
+  et 1 an dans le tout-en-un PRO (499,99 $, prix inchangé).
+- `scripts/build-videos.js` chiffre les 16 vidéos puis **split en
+  `videos.enc.part1..5`** (`--parts 5` par défaut, ~16,5 Mo/partie) et supprime le
+  `videos.enc` unique. Santé attendue : `videos_count:16`.
+- ⚠️ **Nouveau `PRO_SECRET` (2026-12-23, 2e vague)** : l'ancien secret local
+  était absent, donc `content.enc` ET `videos.enc.part1..5` ont été
+  re-chiffrés avec le nouveau `.pro-secret.local` (chmod 600, jamais
+  reporté). Au déploiement, remplacer `PRO_SECRET` sur Railway par le
+  contenu de ce fichier **dans le même déploiement** que les nouveaux
+  `content.enc` + `videos.enc.part1..5`, sinon vidéos/téléchargements/
+  tokens casseront. Les anciens liens Release/membre ne fonctionneront plus.

@@ -208,7 +208,7 @@ const STR = {
     total: 'Total (taxes incluses) : ', interacTo: 'Virement Interac à : ',
     interacMsg: 'Message du virement (obligatoire) : ',
     autodeposit: 'Dépôt automatique activé — aucune question de sécurité.',
-    gumroadTitle: 'Ou payez par carte via Gumroad', gumroadBtn: '💳 Payer sur Gumroad',
+    stripeTitle: 'Ou payez par carte via Stripe', stripeBtn: '💳 Payer sur Stripe',
     delivery: 'Après confirmation du paiement par King, vos liens d’accès/téléchargement arrivent par courriel. Aucune livraison automatique avant le paiement.',
     chatGreeting: 'Bonjour ! Posez-moi vos questions sur les produits PRO, les prix, le paiement Interac ou la livraison. (Ne transmettez jamais votre NAS ici.)',
     chatError: 'Désolé, je n’ai pas pu répondre. Écrivez-nous à ligne15000@outlook.com.',
@@ -227,7 +227,7 @@ const STR = {
     total: 'Total (taxes included): ', interacTo: 'Interac e-Transfer to: ',
     interacMsg: 'Transfer message (required): ',
     autodeposit: 'Autodeposit enabled — no security question.',
-    gumroadTitle: 'Or pay by card via Gumroad', gumroadBtn: '💳 Pay on Gumroad',
+    stripeTitle: 'Or pay by card via Stripe', stripeBtn: '💳 Pay on Stripe',
     delivery: 'After King confirms payment, your access/download links arrive by email. No automatic delivery before payment.',
     chatGreeting: 'Hello! Ask me about the PRO products, prices, Interac payment or delivery. (Never share your SIN here.)',
     chatError: 'Sorry, I could not reply. Write to us at ligne15000@outlook.com.',
@@ -340,14 +340,12 @@ $('#order-form').addEventListener('submit', async (ev) => {
     if (!r.ok || !data.ok) return showErr(data.error || t('netErr'));
     const box = $('#order-result');
     box.hidden = false;
-    const gumroad = data.payment && data.payment.gumroad;
-    let gumroadHtml = '';
-    if (gumroad && gumroad.enabled) {
-      const links = (gumroad.items && gumroad.items.length)
-        ? gumroad.items.map((i) => ({ label: t('gumroadBtn') + ' — ' + (PRODUCTS[i.id] ? productName(i.id) : i.name), url: i.url }))
-        : (gumroad.url ? [{ label: t('gumroadBtn'), url: gumroad.url }] : []);
-      gumroadHtml = '<div class="gumroad-box"><h3>' + esc(t('gumroadTitle')) + '</h3><p>' +
-        esc(lang === 'en' ? (gumroad.instructionsEn || gumroad.instructions) : gumroad.instructions) + '</p>' +
+    const stripe = data.payment && data.payment.stripe;
+    let stripeHtml = '';
+    if (stripe && stripe.enabled && stripe.url) {
+      const links = stripe.url ? [{ label: t('stripeBtn') + (stripe.businessName ? ' — ' + stripe.businessName : ''), url: stripe.url }] : [];
+      stripeHtml = '<div class="stripe-box"><h3>' + esc(t('stripeTitle')) + '</h3><p>' +
+        esc(lang === 'en' ? (stripe.instructionsEn || stripe.instructions) : stripe.instructions) + '</p>' +
         links.map((l) => '<p><a class="btn btn-gold" href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + esc(l.label) + '</a></p>').join('') +
         '</div>';
     }
@@ -358,7 +356,7 @@ $('#order-form').addEventListener('submit', async (ev) => {
       (data.currency === 'USD' ? '<p>USD order (taxes included): send the CAD equivalent by Interac, or write to ligne15000@outlook.com before paying if you cannot send Interac.</p>' : '') +
       '<p>' + esc(t('interacTo')) + '<strong>' + esc(data.payment.to) + '</strong><br>' +
       esc(t('interacMsg')) + '<strong>' + esc(data.payment.message) + '</strong><br>' +
-      esc(t('autodeposit')) + '</p>' + gumroadHtml +
+      esc(t('autodeposit')) + '</p>' + stripeHtml +
       '<p>' + esc(t('delivery')) + '</p>' +
       '<p><a class="btn btn-gold" href="' + esc(data.mailto) + '">' + esc(t('mailBtn')) + '</a></p>';
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -420,9 +418,9 @@ $('#chat-form').addEventListener('submit', async (ev) => {
 
 applyLang(lang);
 
-/* Gumroad note: shown only when the server says Gumroad is configured. */
+/* Stripe note: shown only when the server says Stripe is configured. */
 fetch('/health').then((r) => r.json()).then((h) => {
-  if (!h || !h.gumroad_configured) return;
-  const el = document.querySelector('#gumroad-note');
+  if (!h || !h.stripe_configured) return;
+  const el = document.querySelector('#stripe-note');
   if (el) el.hidden = false;
 }).catch(() => {});

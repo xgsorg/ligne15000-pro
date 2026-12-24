@@ -163,7 +163,7 @@ const I18N_EN = {
   'd_abo-premium': 'Everything: calculator + letters + Excel + FR/EN video and written training + the 3 online courses (marketing, real estate, investing) + all 4 PRO eBooks (EPUB + PDF), 30-day member page. Manual Interac payment each month.',
   ebooksKicker: '📚 Premium eBooks — EPUB + PDF',
   ebooksTitle: 'PRO eBooks: money, business, real estate, investing',
-  ebooksSub: 'Premium 10-chapter books with checklists and examples, delivered as separate EPUB + PDF download links in French and English, by email after Interac payment is confirmed. Taxes included. General information only, no guarantee.',
+  ebooksSub: 'Premium 10-chapter books with checklists and examples: 📖 read online, no download needed (FR/EN toggle), plus optional EPUB + PDF downloads, by email after Interac payment is confirmed. Taxes included. General information only, no guarantee.',
   'tag_ebook-pro-entreprise': 'PRO eBook', 't_ebook-pro-entreprise': 'Business: Bookkeeping, Taxes & Sales Tax',
   'd_ebook-pro-entreprise': 'Business structure, clean books, GST/QST, deductible expenses, salary vs dividends and instalments. 10 chapters, checklists, EPUB + PDF FR/EN.',
   'tag_ebook-pro-marketing': 'PRO eBook', 't_ebook-pro-marketing': 'Selling Online: Digital Marketing & Money',
@@ -192,7 +192,7 @@ const I18N_EN = {
   'tag_bundle-cours-pro': 'Course bundle', 't_bundle-cours-pro': 'PRO Course Bundle — All 3 Courses',
   'd_bundle-cours-pro': 'Marketing + Real Estate + Investing: all 3 complete video courses (value $559.97), FR/EN videos, 365-day access. eBooks sold separately.',
   faq8q: 'How do eBooks and online courses work?',
-  faq8a: 'After King confirms your Interac payment, you receive separate EPUB + PDF download links by email (FR and EN for Canada eBooks, English for USA), valid 14 days. Each online course is a 365-day video player (4 narrated FR/EN modules with subtitles) with no eBook: eBooks are separate products. The Premium subscription includes the PRO eBooks and the 3 courses during the paid month; USA Premium includes the USA eBooks.',
+  faq8a: 'After King confirms your Interac payment, you receive a 📖 Read online link by email (no download needed, FR/EN toggle for Canada eBooks, English for USA) plus optional EPUB + PDF downloads, valid 14 days. Premium members also read online from their dashboard. Each online course is a 365-day video player (4 narrated FR/EN modules with subtitles) with no eBook: eBooks are separate products. The Premium subscription includes the PRO eBooks and the 3 courses during the paid month; USA Premium includes the USA eBooks.',
 };
 const STR = {
   fr: {

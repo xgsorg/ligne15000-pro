@@ -189,3 +189,8 @@ details p{margin:.7rem 0 0;color:#3c4c44}
 .nav-signin{font-weight:800;border:2px solid currentColor;border-radius:8px;padding:6px 12px}
 
 .cat-usa{border-top-color:#b91c1c} .cat-usa .card-icon{background:#fee2e2}
+
+.cat-ebook{border-top-color:var(--violet)} .cat-ebook .card-icon{background:#ede9fe}
+.cat-cours{border-top-color:var(--amber)} .cat-cours .card-icon{background:#fef3c7}
+
+.gumroad-box{border:2px solid #ff90e8;background:#fff7fd;border-radius:12px;padding:1rem 1.2rem;margin:1rem 0}

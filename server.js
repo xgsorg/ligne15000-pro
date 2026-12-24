@@ -50,6 +50,60 @@ const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const INTERAC_EMAIL = process.env.INTERAC_EMAIL || 'ligne15000@outlook.com';
 const OWNER_EMAIL = 'ligne15000@outlook.com'; // order + security-alert recipient
+
+// Gumroad (optional card payment; Interac always stays available).
+// Configure in Railway, no code change needed:
+//   GUMROAD_URL=https://<shop>.gumroad.com            (store/generic checkout)
+//   GUMROAD_PRODUCT_LINKS={"product-id":"https://<shop>.gumroad.com/l/xxx",...}
+// Only https://*.gumroad.com links are accepted. Buttons appear in the
+// order result only when configured; delivery still happens only after
+// King confirms payment (Interac OR Gumroad) and clicks Release docs.
+function validGumroadUrl(value) {
+  try {
+    const u = new URL(String(value || '').trim());
+    if (u.protocol !== 'https:') return null;
+    if (u.hostname !== 'gumroad.com' && !u.hostname.endsWith('.gumroad.com')) return null;
+    return u.toString();
+  } catch { return null; }
+}
+function gumroadProductLinks() {
+  let map = {};
+  try { map = JSON.parse(process.env.GUMROAD_PRODUCT_LINKS || '{}'); } catch { map = {}; }
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return {};
+  const out = {};
+  for (const [id, url] of Object.entries(map)) {
+    const valid = validGumroadUrl(url);
+    if (valid && PRODUCTS[id]) out[id] = valid;
+  }
+  return out;
+}
+function gumroadConfigured() {
+  return Boolean(validGumroadUrl(process.env.GUMROAD_URL)) ||
+    Object.keys(gumroadProductLinks()).length > 0;
+}
+function gumroadPayment(order, reference) {
+  const links = gumroadProductLinks();
+  const items = order.lines
+    .filter((l) => links[l.id])
+    .map((l) => ({ id: l.id, name: l.name, qty: l.qty, url: links[l.id] }));
+  const url = validGumroadUrl(process.env.GUMROAD_URL);
+  if (!url && items.length === 0) return { enabled: false, url: null, items: [] };
+  return {
+    enabled: true,
+    url,
+    items,
+    instructions:
+      'Ou payez par carte via Gumroad (bouton ci-dessous). Gardez votre référence ' +
+      reference + ' et utilisez le même courriel (' + order.email +
+      ') sur Gumroad pour que le paiement soit associé à votre commande. ' +
+      'Livraison après confirmation du paiement, comme pour Interac.',
+    instructionsEn:
+      'Or pay by card via Gumroad (button below). Keep your reference ' +
+      reference + ' and use the same email (' + order.email +
+      ') on Gumroad so the payment matches your order. ' +
+      'Delivery after payment is confirmed, same as Interac.',
+  };
+}
 const MAX_BODY_BYTES = 16 * 1024; // 16 KB
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL ||
   'https://tempro-production.up.railway.app').replace(/\/+$/, '');
@@ -809,6 +863,7 @@ function buildOrderResponse(order) {
   const fmt = (c) => formatMoneyCents(c, currency);
   const total = order.totalCents / 100;
   const interacMessage = reference + ' — ' + order.email;
+  const gumroad = gumroadPayment(order, reference);
   const hasAbo = order.lines.some((l) => PRODUCTS[l.id].tier);
   const payNote = usd
     ? 'Prices are in USD, taxes included. Payment is by Interac e-Transfer (Canada) to ' + INTERAC_EMAIL +
@@ -824,7 +879,8 @@ function buildOrderResponse(order) {
     ...order.lines.map((l) => '- ' + l.name + ' x' + l.qty + ' — ' + fmt(Math.round(l.lineTotal * 100)) + ' ' + currency),
     '', (usd ? 'Total (taxes included): ' : 'Total (taxes incluses) : ') + fmt(order.totalCents) + ' ' + currency, '',
     payNote,
-    'Message du virement : ' + interacMessage, '',
+    'Message du virement : ' + interacMessage,
+    ...(gumroad.enabled ? ['Ou paiement par carte via Gumroad (lien affiché après la commande sur le site), même courriel, référence ' + reference + '.'] : []), '',
     'Merci de m’envoyer mes accès/liens par courriel après réception du paiement.',
     ...(hasAbo ? ['Abonnement : je comprends que c’est un paiement Interac manuel chaque mois, sans renouvellement automatique.'] : []),
   ];
@@ -840,7 +896,7 @@ function buildOrderResponse(order) {
     currency, taxesIncluded: true,
     payment: {
       method: 'Interac e-Transfer', to: INTERAC_EMAIL, amount: total,
-      amountFormatted: fmt(order.totalCents), autodeposit: true, message: interacMessage,
+      amountFormatted: fmt(order.totalCents), autodeposit: true, message: interacMessage, gumroad,
       instructions: usd ? payNote
         : 'Envoyez un virement Interac de ' + fmt(order.totalCents) + ' CAD à ' + INTERAC_EMAIL +
           ' (dépôt automatique activé, aucune question de sécurité). Dans le message du virement, ' +
@@ -890,10 +946,10 @@ async function sendOrderEmail(response) {
       tot: Math.round(response.total * 100), cur, exp: Date.now() + 30 * DAY,
     });
     const url = PUBLIC_BASE_URL + '/release?token=' + encodeURIComponent(token);
-    releaseLines = ['', 'RELEASE DOCS (après réception du paiement Interac seulement) :', url];
+    releaseLines = ['', 'RELEASE DOCS (après réception du paiement Interac ou Gumroad seulement) :', url];
     releaseSection = {
       title: '🚀 Release docs',
-      rows: [['', 'Quand le virement Interac est reçu, cliquez le bouton : le client recevra ses liens (téléchargements eBooks/Excel/lettres, calculateur, formation, cours en ligne, abonnement) par courriel automatiquement. Lien valide 30 jours, ne le partagez pas.']],
+      rows: [['', 'Quand le paiement (Interac ou Gumroad) est reçu/confirmé, cliquez le bouton : le client recevra ses liens (téléchargements eBooks/Excel/lettres, calculateur, formation, cours en ligne, abonnement) par courriel automatiquement. Lien valide 30 jours, ne le partagez pas.']],
       raw: '<div style="padding:16px 14px;"><a href="' + escapeHtml(url) + '" style="display:inline-block;background:#0a2342;color:#e8c766;' +
         'padding:15px 22px;border-radius:10px;text-decoration:none;font-weight:bold;font-size:16px;">✅ Paiement reçu — Release docs</a></div>',
     };
@@ -2519,9 +2575,10 @@ function chatReply(rawMessage, lang) {
   const disclaimer = en
     ? 'Everything here is general information only, not personalized advice, with no guarantee of a refund or of not being audited. The calculator gives an estimate only and is not CRA-certified.'
     : 'Tout ici est de l\'information générale seulement, pas un conseil personnalisé, sans garantie de remboursement ni d\'absence d\'audit. Le calculateur donne une estimation seulement et n\'est pas certifié ARC.';
-  const paymentLine = en
+  const paymentLineBase = en
     ? 'Payment: Interac e-Transfer to ' + INTERAC_EMAIL + ' (autodeposit, no security question). In the transfer message, always write your order reference + your email (e.g. TEMPRO-XXXXXX — you@example.com). Delivery by email after King confirms payment (Release docs button) — no automatic delivery before payment.'
     : 'Paiement : virement Interac à ' + INTERAC_EMAIL + ' (dépôt automatique, aucune question de sécurité). Dans le message du virement, indiquez toujours votre référence de commande + votre courriel (ex. TEMPRO-XXXXXX — vous@exemple.com). Livraison par courriel après confirmation du paiement par King (bouton Release docs) — aucune livraison automatique avant le paiement.';
+  const paymentLine = paymentLineBase + (gumroadConfigured() ? (en ? ' Or pay by card via Gumroad: the Gumroad button appears after you submit your order on this site (same email, keep your reference).' : ' Ou payez par carte via Gumroad : le bouton Gumroad apparaît après l’envoi de votre commande sur ce site (même courriel, gardez votre référence).') : '');
   const contactLine = en ? 'For anything else, write to ' + OWNER_EMAIL + '.'
     : 'Pour toute autre question, écrivez à ' + OWNER_EMAIL + '.';
   const aboLine = en
@@ -2615,7 +2672,7 @@ function chatReply(rawMessage, lang) {
     return (en ? 'TEMPRO catalogue (Canada CAD + USA USD, taxes included; one currency per order):\n' : 'Catalogue TEMPRO (Canada CAD + USA USD, taxes incluses; une devise par commande) :\n') +
       list + '\n' + aboLine + '\n' + paymentLine;
   }
-  if (has('interac', 'payer', 'paiement', 'virement', 'pay', 'payment', 'e-transfer', 'etransfer', 'carte de credit', 'credit card')) {
+  if (has('gumroad', 'interac', 'payer', 'paiement', 'virement', 'pay', 'payment', 'e-transfer', 'etransfer', 'carte de credit', 'credit card')) {
     return paymentLine + '\n' + (en
       ? 'Place your order on this site first to get your TEMPRO-XXXXXX reference, then send the exact total shown.'
       : 'Passez d\'abord votre commande sur ce site pour obtenir votre référence TEMPRO-XXXXXX, puis envoyez le total exact affiché.');
@@ -2720,7 +2777,7 @@ const server = http.createServer((req, res) => {
     return sendJson(res, 200, {
       ok: true, storage: 'email_only', orders_stored: false,
       email_configured: emailjsConfigured(), chat: true,
-      release_configured: releaseConfigured(), content_placeholder: placeholder,
+      release_configured: releaseConfigured(), gumroad_configured: gumroadConfigured(), content_placeholder: placeholder,
       videos_configured: videosConfigured(),
       videos_count: loadVideos() ? Object.keys(loadVideos().files).length : 0,
     });

@@ -281,3 +281,11 @@ Essentiel/PRO : aucun cours. Santé attendue après rebuild vidéo :
   secret local après déploiement confirmé. Sinon vidéos/téléchargements/
   tokens casseront. **Les anciens liens Release/membre/cours émis avant ce
   changement ne fonctionneront plus.**
+
+## Paiement Gumroad (optionnel, Interac toujours disponible)
+- Boutons « Payer sur Gumroad » dans le résultat de commande, seulement si configuré dans Railway (aucun changement de code) :
+  - `GUMROAD_URL=https://<boutique>.gumroad.com` (lien boutique/générique), et/ou
+  - `GUMROAD_PRODUCT_LINKS={"<product-id>":"https://<boutique>.gumroad.com/l/xxx"}` (un lien par produit; prioritaire, un bouton par produit commandé).
+- Seuls les liens `https://*.gumroad.com` sont acceptés. Le client garde sa référence et utilise le même courriel sur Gumroad.
+- Livraison inchangée : King confirme le paiement (Interac OU Gumroad) puis clique Release docs dans l'email de commande. `GET /health` → `gumroad_configured`.
+- ⚠️ Sans ces variables, aucun bouton Gumroad ne s'affiche (Interac seulement). Il faut d'abord créer les produits sur Gumroad (compte + moyen de versement) pour obtenir les liens.

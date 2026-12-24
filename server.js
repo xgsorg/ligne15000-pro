@@ -30,7 +30,13 @@
  * eBooks PRO (EPUB+PDF, CAD FR/EN + USA EN) and 3 online courses
  * (marketing/immobilier/investir, 4 narrated video modules FR/EN only —
  * eBooks are separate products,
- * 365-day player) follow the same Release-docs-only delivery.
+ * 365-day player) follow the same Release-docs-only delivery. eBooks also
+ * read online (no download needed) at /lire?token=&item=<ebook-id>&lang=
+ * fr|en: the EPUB inside content.enc is decrypted in memory, unzipped
+ * (stored/deflate only) and its XHTML chapters are sanitized to clean
+ * readable HTML. Same auth as downloads: the ebook id must be in the
+ * download token items or the access/member-cookie token scopes, so
+ * bundle/Premium inclusions work and Essentiel/PRO are denied.
  */
 const http = require('http');
 const fs = require('fs');
@@ -131,6 +137,7 @@ const EXCEL_USA_IDS = ['excel-usa-autonome', 'excel-usa-locatif', 'excel-usa-bud
 const LETTRES_USA_IDS = ['lettres-usa-irs', 'lettres-usa-employeur', 'lettres-usa-proprio', 'lettres-usa-etat'];
 const EBOOK_CAD_IDS = ['ebook-pro-entreprise', 'ebook-pro-marketing', 'ebook-pro-immobilier', 'ebook-pro-investir'];
 const EBOOK_USA_IDS = ['ebook-usa-tax-business', 'ebook-usa-make-money'];
+const EBOOK_IDS = [...EBOOK_CAD_IDS, ...EBOOK_USA_IDS];
 // New online courses: 4 narrated video modules FR/EN ONLY (eBooks separate), player 365 d.
 const COURS_PRO = {
   'cours-marketing': { slug: 'marketing', ebook: 'ebook-pro-marketing',
@@ -284,6 +291,12 @@ function filesForItem(itemId) {
   if (!spec) return [];
   if (Array.isArray(spec.files) && spec.files.length) return spec.files;
   return [{ id: 'file', label: '', canonical: spec.canonical }];
+}
+/** Languages an ebook exists in: CAD FR/EN, USA EN only ([] = not an ebook). */
+function ebookLangs(itemId) {
+  if (!EBOOK_IDS.includes(itemId)) return [];
+  return [...new Set(filesForItem(itemId).map((f) => f.id.split('-')[0]))]
+    .filter((l) => l === 'fr' || l === 'en');
 }
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -946,13 +959,16 @@ function videoUsaAvailable(n) {
   const name = 'usa-module-' + n + '-en.mp4';
   return !!videoEntryByName(name) || !!videoFileByName(name);
 }
-function simplePage(title, inner, status) {
+function simplePage(title, inner, status, opts) {
+  const o = opts || {};
   return {
     status: status || 200,
-    html: '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    imgData: !!o.imgData,
+    html: '<!doctype html><html lang="' + (o.lang === 'en' ? 'en' : 'fr') + '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + escapeHtml(title) + ' — TEMPRO</title>' +
       '<style>body{font-family:Arial,sans-serif;background:#eef2f7;margin:0;padding:24px 12px;color:#1a2733}' +
       '.card{max-width:760px;margin:0 auto;background:#fff;border-radius:12px;padding:28px;border:1px solid #d7e1ec}' +
+      '.card.wide{max-width:880px}' +
       'h1{color:#0a2342;font-size:24px}h2{color:#0a2342;font-size:18px;margin-top:26px}' +
       '.warn{background:#fdf3d7;border:1px solid #c9a227;padding:14px;border-radius:8px;line-height:1.5}' +
       '.ok{background:#e6f6ec;border:1px solid #2e9e5b;padding:14px;border-radius:8px;line-height:1.5}' +
@@ -962,14 +978,23 @@ function simplePage(title, inner, status) {
       'table{width:100%;border-collapse:collapse;margin:12px 0}td{padding:8px 10px;border-bottom:1px solid #dde5ee}' +
       'td:last-child{text-align:right;font-weight:bold}.muted{color:#5b7186;font-size:13px;line-height:1.6}' +
       'video{width:100%;border-radius:10px;background:#000}.lang a{margin-right:10px;font-weight:bold}' +
+      'a{color:#14365e}.btn-secondary{background:#fff;color:#0a2342;border:1px solid #b9c9da;padding:9px 14px;font-size:14px;font-weight:bold;border-radius:9px;display:inline-block;text-decoration:none}' +
+      '.reader{font-size:18px;line-height:1.75}.reader h1{font-size:27px;line-height:1.3}.reader h2{font-size:21px}' +
+      '.reader p{margin:14px 0}.reader li{margin:6px 0}.reader img{max-width:100%;height:auto;border-radius:10px}' +
+      '.reader .box{background:#fdf3d7;border:1px solid #c9a227;padding:14px 16px;border-radius:8px;margin:18px 0}' +
+      '.reader .chapter{border-top:2px solid #d7e1ec;margin-top:34px;padding-top:8px}' +
+      '.reader .toc{background:#f4f7fb;border:1px solid #dde5ee;border-radius:10px;padding:6px 20px 14px}' +
+      '.reader .cover{text-align:center}.reader .cover img{max-width:min(340px,100%)}' +
       '@media print{body{background:#fff;padding:0}.card{border:0;max-width:none}.noprint{display:none!important}}' +
-      '</style><div class="card">' + inner + '</div></html>',
+      '</style><div class="card' + (o.wide ? ' wide' : '') + '">' + inner + '</div></html>',
   };
 }
 function sendSimplePage(res, page) {
   const headers = { ...securityHeaders(), 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
   headers['Content-Security-Policy'] =
-    "default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+    "default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; " +
+    (page.imgData ? "img-src data:; " : '') +
+    "form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
   res.writeHead(page.status, headers);
   res.end(page.html);
 }
@@ -1024,13 +1049,31 @@ function buildClientLinks(payload) {
   if (ent.downloads.length) {
     const tok = signToken({ t: 'download', ...base, i: ent.downloads, exp: Date.now() + 14 * DAY });
     for (const id of ent.downloads) {
+      const langs = ebookLangs(id);
+      if (langs.length) {
+        // Primary: read online, no download needed. Same download token,
+        // so the reader link lives exactly as long as the file links.
+        const usa = EBOOK_USA_IDS.includes(id);
+        links.push({
+          label: '📖 Lire en ligne' + (usa ? ' / Read online' : '') + ' : ' + PRODUCTS[id].name,
+          url: PUBLIC_BASE_URL + '/lire?token=' + encodeURIComponent(tok) +
+            '&item=' + encodeURIComponent(id) + '&lang=' + langs[0],
+          note: usa
+            ? 'Read online, no download needed (English). Link valid 14 days, same as the optional EPUB/PDF downloads below. / Lecture en ligne en anglais, sans télécharger.'
+            : 'Lecture en ligne sans télécharger, en français ou en anglais (bascule FR/EN dans le lecteur). Lien valide 14 jours, comme les téléchargements optionnels EPUB/PDF ci-dessous.',
+          primary: true,
+        });
+      }
       for (const file of filesForItem(id)) {
         links.push({
           label: '⬇ Télécharger : ' + PRODUCTS[id].name + (file.label ? ' — ' + file.label : ''),
           url: PUBLIC_BASE_URL + '/download?token=' + encodeURIComponent(tok) +
             '&item=' + encodeURIComponent(id) +
             (file.id !== 'file' ? '&file=' + encodeURIComponent(file.id) : ''),
-          note: 'Lien valide 14 jours — téléchargez et gardez le fichier.',
+          note: langs.length
+            ? 'Téléchargement optionnel — lien valide 14 jours, gardez le fichier.'
+            : 'Lien valide 14 jours — téléchargez et gardez le fichier.',
+          secondary: langs.length > 0,
         });
       }
     }
@@ -1128,8 +1171,13 @@ function handleReleaseConfirm(req, res) {
       'Une question? Répondez à ce courriel ou écrivez à ' + OWNER_EMAIL + '.',
     ].join('\n');
     const raw = '<div style="padding:16px 14px;">' + links.map((l) =>
-      '<p style="margin:0 0 6px;"><a href="' + escapeHtml(l.url) + '" style="display:inline-block;background:#0a2342;color:#e8c766;' +
-      'padding:13px 18px;border-radius:9px;text-decoration:none;font-weight:bold;">' + escapeHtml(l.label) + '</a></p>' +
+      '<p style="margin:0 0 6px;"><a href="' + escapeHtml(l.url) + '" style="display:inline-block;text-decoration:none;font-weight:bold;border-radius:9px;' +
+      (l.primary
+        ? 'background:#c9a227;color:#0a2342;padding:16px 20px;font-size:17px;'
+        : l.secondary
+          ? 'background:#ffffff;color:#0a2342;border:1px solid #b9c9da;padding:9px 13px;font-size:14px;'
+          : 'background:#0a2342;color:#e8c766;padding:13px 18px;') +
+      '">' + escapeHtml(l.label) + '</a></p>' +
       '<p style="color:#5b7186;font-size:13px;margin:0 0 16px;line-height:1.6;">' + escapeHtml(l.note) + '</p>').join('') +
       '<p style="color:#5b7186;font-size:13px;line-height:1.6;">Information générale seulement, pas un avis fiscal personnalisé. ' +
       'Aucune garantie de remboursement ni d\'absence d\'audit.</p></div>';
@@ -1187,7 +1235,19 @@ function handleMember(req, res, url) {
   if (payload.s.includes('calc-usa')) rows.push('<li><a class="btn" href="/calculateur-usa?token=' + t + '">🧮 USA Refund Calculator PRO (USD)</a></li>');
   if (payload.s.includes('calc-reer')) rows.push('<li><a class="btn" href="/calculateur-reer-celi?token=' + t + '">📈 Calculateur REER / CELI PRO</a></li>');
   if (payload.s.includes('calc-hypo')) rows.push('<li><a class="btn" href="/calculateur-hypotheque?token=' + t + '">🏠 Calculateur hypothécaire PRO</a></li>');
-  for (const id of [...EXCEL_IDS, ...LETTRES_IDS, ...USA_GUIDE_IDS, ...EXCEL_USA_IDS, ...LETTRES_USA_IDS, ...EBOOK_CAD_IDS, ...EBOOK_USA_IDS]) {
+  // eBooks first: 📖 Lire en ligne is the primary action, downloads secondary.
+  for (const id of EBOOK_IDS) {
+    if (!payload.s.includes(id)) continue;
+    const langs = ebookLangs(id);
+    rows.push('<li><a class="btn" href="/lire?token=' + t + '&item=' + id + '&lang=' + langs[0] + '">📖 Lire en ligne' +
+      (EBOOK_USA_IDS.includes(id) ? ' / Read online' : '') + ' : ' + escapeHtml(PRODUCTS[id].name) + '</a></li>');
+    for (const file of filesForItem(id)) {
+      rows.push('<li><a class="btn-secondary" href="/download?token=' + t + '&item=' + id +
+        '&file=' + file.id + '">⬇ ' +
+        escapeHtml(PRODUCTS[id].name + (file.label ? ' — ' + file.label : '')) + '</a></li>');
+    }
+  }
+  for (const id of [...EXCEL_IDS, ...LETTRES_IDS, ...USA_GUIDE_IDS, ...EXCEL_USA_IDS, ...LETTRES_USA_IDS]) {
     if (!payload.s.includes(id)) continue;
     for (const file of filesForItem(id)) {
       rows.push('<li><a href="/download?token=' + t + '&item=' + id +
@@ -1212,6 +1272,301 @@ function handleMember(req, res, url) {
     ' chaque mois pour prolonger. Aucun renouvellement automatique, aucun prélèvement sur une carte.</p>' +
     '<p><a href="/deconnexion">Se déconnecter</a> · <a href="/">Retour au site</a></p>' +
     '<p class="muted">Information générale seulement. Le calculateur donne une estimation, pas une déclaration certifiée ARC. Aucune garantie de remboursement ni d\'absence d\'audit.</p>'));
+}
+
+// --- eBook reader: /lire?token=&item=<ebook-id>&lang=fr|en ----------------
+// Read online, no download needed (like the course player). Auth is the
+// existing model only: the ebook id must be in the download token items
+// (payload.i, 14 d, bundle inclusions expanded by entitlementsFor) or in
+// the access/member-cookie token scopes (payload.s, Premium/USA Premium
+// tierScope) — Essentiel/PRO scopes never contain ebooks, so they are
+// denied, as are unpaid (release token), tampered, expired and
+// other-item tokens. The EPUB is decrypted from content.enc in memory,
+// unzipped with a minimal ZIP reader (stored + deflate via
+// zlib.inflateRawSync, central directory, size/entry caps) and its XHTML
+// chapters are sanitized to an allowlist of clean readable HTML.
+function ebookAccess(token, itemId) {
+  if (!ebookLangs(itemId).length) return null;
+  const dl = verifyToken(token || '', 'download');
+  if (dl) return dl.i.includes(itemId) ? dl : null;
+  const acc = verifyToken(token || '', 'access');
+  return acc && acc.s.includes(itemId) ? acc : null;
+}
+function decodeEntities(s) {
+  return String(s || '')
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+function xmlAttrs(tagInner) {
+  const attrs = {};
+  const re = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  let m;
+  while ((m = re.exec(tagInner || ''))) attrs[m[1].toLowerCase()] = decodeEntities(m[2] ?? m[3] ?? '');
+  return attrs;
+}
+function normalizeZipPath(p) {
+  let s = String(p || '');
+  try { s = decodeURIComponent(s); } catch { /* keep raw */ }
+  const parts = [];
+  for (const part of s.replace(/\\/g, '/').split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') { parts.pop(); continue; }
+    parts.push(part);
+  }
+  return parts.join('/');
+}
+function zipEntries(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 22 || buf.length > 32 * 1024 * 1024) {
+    throw new Error('epub invalide');
+  }
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65536); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('epub invalide');
+  const count = buf.readUInt16LE(eocd + 10);
+  const cdSize = buf.readUInt32LE(eocd + 12);
+  const cdOff = buf.readUInt32LE(eocd + 16);
+  if (count > 256 || cdOff + cdSize > buf.length) throw new Error('epub invalide');
+  const entries = new Map();
+  let off = cdOff, totalUncomp = 0;
+  for (let n = 0; n < count; n++) {
+    if (off + 46 > buf.length || buf.readUInt32LE(off) !== 0x02014b50) throw new Error('epub invalide');
+    const method = buf.readUInt16LE(off + 10);
+    const compSize = buf.readUInt32LE(off + 20);
+    const uncompSize = buf.readUInt32LE(off + 24);
+    const nameLen = buf.readUInt16LE(off + 28);
+    const extraLen = buf.readUInt16LE(off + 30);
+    const commentLen = buf.readUInt16LE(off + 32);
+    const localOff = buf.readUInt32LE(off + 42);
+    if (uncompSize > 8 * 1024 * 1024) throw new Error('epub trop gros');
+    totalUncomp += uncompSize;
+    if (totalUncomp > 32 * 1024 * 1024) throw new Error('epub trop gros');
+    const name = normalizeZipPath(buf.subarray(off + 46, off + 46 + nameLen).toString('utf8'));
+    if (name) entries.set(name, { name, method, compSize, uncompSize, localOff });
+    off += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+function zipExtract(buf, entry) {
+  const off = entry.localOff;
+  if (off + 30 > buf.length || buf.readUInt32LE(off) !== 0x04034b50) throw new Error('epub invalide');
+  const start = off + 30 + buf.readUInt16LE(off + 26) + buf.readUInt16LE(off + 28);
+  const data = buf.subarray(start, start + entry.compSize);
+  if (data.length !== entry.compSize) throw new Error('epub invalide');
+  let out;
+  if (entry.method === 0) out = Buffer.from(data);
+  else if (entry.method === 8) {
+    out = zlib.inflateRawSync(data, { maxOutputLength: entry.uncompSize + 1 });
+  } else throw new Error('epub: compression non supportée');
+  if (entry.uncompSize && out.length !== entry.uncompSize) throw new Error('epub invalide');
+  return out;
+}
+function zipResolve(entries, baseDir, href) {
+  const clean = String(href || '').split('#')[0].split('?')[0];
+  if (!clean) return null;
+  for (const cand of [normalizeZipPath((baseDir ? baseDir + '/' : '') + clean),
+                      normalizeZipPath(clean)]) {
+    if (entries.has(cand)) return entries.get(cand);
+  }
+  // Tolerant fallback (our OPF hrefs carry the OEBPS/ prefix already):
+  // unique basename match inside the archive.
+  const base = normalizeZipPath(clean).split('/').pop();
+  const hits = [...entries.values()].filter((e) => e.name.split('/').pop() === base);
+  return hits.length === 1 ? hits[0] : null;
+}
+const EPUB_IMG_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif', '.webp': 'image/webp' };
+function epubImageDataUri(buf, entries, baseDir, href) {
+  const entry = zipResolve(entries, baseDir, href);
+  if (!entry || entry.uncompSize > 512 * 1024) return null;
+  const mime = EPUB_IMG_MIME[path.extname(entry.name).toLowerCase()];
+  if (!mime) return null;
+  try { return 'data:' + mime + ';base64,' + zipExtract(buf, entry).toString('base64'); }
+  catch { return null; }
+}
+const READER_ALLOWED_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li',
+  'strong', 'b', 'em', 'i', 'u', 's', 'blockquote', 'div', 'span', 'section', 'article',
+  'header', 'footer', 'br', 'hr', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
+  'pre', 'code', 'sup', 'sub', 'small', 'a', 'figure', 'figcaption', 'dl', 'dt', 'dd']);
+function sanitizeEpubXhtml(xhtml, ctx) {
+  let html = String(xhtml || '');
+  const body = /<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html);
+  if (body) html = body[1];
+  html = html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\?[\s\S]*?\?>/g, '')
+    .replace(/<!DOCTYPE[^>]*>/gi, '')
+    .replace(/<(script|style|iframe|object|form|svg|math|video|audio|canvas|template|noscript|head|title|nav|select|textarea|button)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
+  return html.replace(/<(\/?)([a-zA-Z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g,
+    (whole, slash, rawTag, rawAttrs) => {
+      const tag = rawTag.toLowerCase();
+      if (tag === 'img') {
+        if (slash) return '';
+        const attrs = xmlAttrs(rawAttrs);
+        const uri = ctx ? epubImageDataUri(ctx.buf, ctx.entries, ctx.baseDir, attrs.src) : null;
+        if (uri) return '<img src="' + uri + '" alt="' + escapeHtml(attrs.alt || '') + '">';
+        return attrs.alt ? '<span>' + escapeHtml(attrs.alt) + '</span>' : '';
+      }
+      if (!READER_ALLOWED_TAGS.has(tag)) return ''; // drop tag, keep its text
+      if (slash) return (tag === 'br' || tag === 'hr') ? '' : '</' + tag + '>';
+      if (tag === 'br' || tag === 'hr') return '<' + tag + '>';
+      const attrs = xmlAttrs(rawAttrs);
+      if (tag === 'a') {
+        const href = String(attrs.href || '').trim();
+        const file = href.split('#')[0];
+        const anchor = ctx && file ? ctx.chapterAnchors.get(normalizeZipPath(file).split('/').pop()) : null;
+        if (anchor) return '<a href="#' + anchor + '">';
+        if (/^https?:\/\//i.test(href)) {
+          return '<a href="' + escapeHtml(href) + '" rel="noopener noreferrer">';
+        }
+        if (/^mailto:/i.test(href)) return '<a href="' + escapeHtml(href) + '">';
+        return '<a>';
+      }
+      if ((tag === 'td' || tag === 'th')) {
+        const span = ['colspan', 'rowspan']
+          .filter((k) => /^[1-9]\d?$/.test(attrs[k] || ''))
+          .map((k) => ' ' + k + '="' + attrs[k] + '"').join('');
+        return '<' + tag + span + '>';
+      }
+      if ((tag === 'div' || tag === 'span' || tag === 'section') &&
+          /^(box|note|checklist)$/.test(String(attrs.class || '').trim())) {
+        return '<' + tag + ' class="box">';
+      }
+      return '<' + tag + '>';
+    });
+}
+function epubChapterTitle(xhtml, fallback) {
+  const m = /<title[^>]*>([\s\S]*?)<\/title\s*>/i.exec(xhtml) ||
+            /<h1[^>]*>([\s\S]*?)<\/h1\s*>/i.exec(xhtml);
+  const text = m ? decodeEntities(m[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim() : '';
+  return text || fallback;
+}
+/** Parse an EPUB buffer -> {title, language, cover (data URI|null),
+ *  chapters: [{title, html}]} in spine order (cover/nav pages excluded). */
+function parseEpub(buf) {
+  const entries = zipEntries(buf);
+  let opfEntry = null;
+  const container = entries.get('META-INF/container.xml');
+  if (container) {
+    const rootfile = /full-path\s*=\s*"([^"]+)"/.exec(zipExtract(buf, container).toString('utf8'));
+    if (rootfile) opfEntry = zipResolve(entries, '', rootfile[1]);
+  }
+  if (!opfEntry) opfEntry = [...entries.values()].find((e) => e.name.toLowerCase().endsWith('.opf')) || null;
+  if (!opfEntry) throw new Error('epub sans OPF');
+  const opf = zipExtract(buf, opfEntry).toString('utf8');
+  const opfDir = opfEntry.name.includes('/') ? opfEntry.name.slice(0, opfEntry.name.lastIndexOf('/')) : '';
+  const titleM = /<dc:title[^>]*>([\s\S]*?)<\/dc:title>/i.exec(opf);
+  const langM = /<dc:language[^>]*>([\s\S]*?)<\/dc:language>/i.exec(opf);
+  const manifest = new Map();
+  for (const m of opf.matchAll(/<item\b([^>]*?)\/?>/g)) {
+    const a = xmlAttrs(m[1]);
+    if (a.id && a.href) manifest.set(a.id, a);
+  }
+  let cover = null;
+  for (const item of manifest.values()) {
+    if (String(item.properties || '').includes('cover-image') || item.id === 'cover_img') {
+      cover = epubImageDataUri(buf, entries, opfDir, item.href);
+      if (cover) break;
+    }
+  }
+  const spineIds = [...opf.matchAll(/<itemref\b([^>]*?)\/?>/g)]
+    .map((m) => xmlAttrs(m[1]).idref).filter(Boolean);
+  let chapterEntries = spineIds
+    .map((id) => manifest.get(id)).filter(Boolean)
+    .filter((item) => !String(item.properties || '').includes('nav'))
+    .filter((item) => /x?html/i.test(item['media-type'] || '') || /\.x?html?$/i.test(item.href))
+    .map((item) => zipResolve(entries, opfDir, item.href)).filter(Boolean)
+    .filter((e) => !/(^|\/)(nav|cover)\.x?html?$/i.test(e.name));
+  if (!chapterEntries.length) {
+    chapterEntries = [...entries.values()]
+      .filter((e) => /\.x?html?$/i.test(e.name) && !/(^|\/)(nav|cover)\.x?html?$/i.test(e.name))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  const chapterAnchors = new Map(chapterEntries.map((e, i) =>
+    [e.name.split('/').pop(), 'chapitre-' + (i + 1)]));
+  const chapters = chapterEntries.map((entry, i) => {
+    const xhtml = zipExtract(buf, entry).toString('utf8');
+    const baseDir = entry.name.includes('/') ? entry.name.slice(0, entry.name.lastIndexOf('/')) : '';
+    return {
+      title: epubChapterTitle(xhtml, 'Chapitre ' + (i + 1)),
+      html: sanitizeEpubXhtml(xhtml, { buf, entries, baseDir, chapterAnchors }),
+    };
+  }).filter((c) => c.html.replace(/<[^>]+>/g, '').trim().length > 0);
+  if (!chapters.length) throw new Error('epub sans chapitres');
+  return {
+    title: titleM ? decodeEntities(titleM[1].replace(/<[^>]+>/g, ' ')).trim() : '',
+    language: langM ? decodeEntities(langM[1]).trim().toLowerCase() : '',
+    cover, chapters,
+  };
+}
+const ebookReaderCache = new Map(); // item:lang -> parsed book (archive is static per process)
+function handleLire(req, res, url) {
+  const item = url.searchParams.get('item') || url.searchParams.get('p') || '';
+  const token = accessToken(req, url);
+  const payload = ebookAccess(token, item);
+  if (!payload) return invalidLinkPage(res, 'de lecture en ligne');
+  const langs = ebookLangs(item);
+  const requested = String(url.searchParams.get('lang') || '').toLowerCase();
+  const lang = langs.includes(requested) ? requested : langs[0]; // USA: EN only
+  const en = lang === 'en';
+  const cacheKey = item + ':' + lang;
+  let book = ebookReaderCache.get(cacheKey);
+  if (!book) {
+    let file = null;
+    try { file = contentFileFor(item, lang + '-epub'); } catch { file = null; }
+    if (!file) {
+      return sendSimplePage(res, simplePage('Indisponible',
+        '<h1>' + (en ? 'eBook unavailable' : 'eBook indisponible') + '</h1><p>' +
+        (en ? 'Write to ' : 'Écrivez à ') + OWNER_EMAIL +
+        (en ? ' with your order reference.' : ' avec votre référence de commande.') + '</p>', 503));
+    }
+    try { book = parseEpub(file.buf); } catch { book = null; }
+    if (!book) {
+      return sendSimplePage(res, simplePage('Indisponible',
+        '<h1>' + (en ? 'eBook unavailable' : 'eBook indisponible') + '</h1><p>' +
+        (en ? 'Write to ' : 'Écrivez à ') + OWNER_EMAIL +
+        (en ? ' with your order reference.' : ' avec votre référence de commande.') + '</p>', 503));
+    }
+    if (ebookReaderCache.size >= 12) ebookReaderCache.clear();
+    ebookReaderCache.set(cacheKey, book);
+  }
+  const t = encodeURIComponent(token);
+  const title = book.title || (en ? PRODUCTS[item].nameEn : PRODUCTS[item].name);
+  const toggle = langs.length > 1
+    ? '<p class="lang noprint">' + (en ? 'Language' : 'Langue') + ' : ' +
+      '<a href="/lire?token=' + t + '&item=' + item + '&lang=fr">🇫🇷 Français</a>' +
+      '<a href="/lire?token=' + t + '&item=' + item + '&lang=en">🇬🇧 English</a></p>'
+    : '';
+  const toc = '<div class="toc noprint"><h2>' + (en ? 'Contents' : 'Table des matières') + '</h2><ol>' +
+    book.chapters.map((c, i) =>
+      '<li><a href="#chapitre-' + (i + 1) + '">' + escapeHtml(c.title) + '</a></li>').join('') +
+    '</ol></div>';
+  const downloads = '<h2 class="noprint">' + (en ? 'Optional downloads' : 'Téléchargements optionnels') + '</h2>' +
+    '<p class="noprint">' + filesForItem(item).map((f) =>
+      '<a class="btn-secondary" href="/download?token=' + t + '&item=' + item + '&file=' + f.id +
+      '">⬇ ' + escapeHtml(f.label) + '</a>').join(' ') + '</p>';
+  const back = payload.tier
+    ? '<p class="noprint"><a href="/membre?token=' + t + '">⭐ ' +
+      (en ? 'Back to my member dashboard' : 'Retour à mon dashboard membre') + '</a></p>'
+    : '<p class="noprint"><a href="/">' + (en ? 'Back to TEMPRO' : 'Retour à TEMPRO') + '</a></p>';
+  return sendSimplePage(res, simplePage(title,
+    '<div class="reader"><h1>📖 ' + escapeHtml(title) + '</h1>' +
+    '<p class="muted">' + (en
+      ? 'Online reading — no download needed. Order ' + escapeHtml(payload.r) + '.'
+      : 'Lecture en ligne — aucun téléchargement nécessaire. Commande ' + escapeHtml(payload.r) + '.') + '</p>' +
+    toggle +
+    (book.cover ? '<p class="cover"><img src="' + book.cover + '" alt="' + escapeHtml(title) + '"></p>' : '') +
+    toc +
+    book.chapters.map((c, i) =>
+      '<section class="chapter" id="chapitre-' + (i + 1) + '">' + c.html + '</section>').join('') +
+    downloads + back +
+    '<p class="muted">' + (en
+      ? 'General information only, not personalized advice. No guarantee of income, returns, a refund or no audit.'
+      : 'Information générale seulement, pas un avis personnalisé. Aucune garantie de revenu, de rendement, de remboursement ni d\'absence de vérification.') +
+    '</p></div>', 200, { lang, wide: true, imgData: true }));
 }
 
 // --- Calculator (estimate only, NOT CRA-certified, NOT tax filing) ---------
@@ -2199,8 +2554,8 @@ function chatReply(rawMessage, lang) {
   const specificEbookCourse = has('entreprise','marketing','immobilier','investir','investissement','reer','celi','bourse','locatif','flip','bundle','usa','tax & business','make money','vendre en ligne','real estate','investing','impot','formation','tax training');
   if (!specificEbookCourse && has('ebook', 'e-book', 'livre numerique', 'livre electronique')) {
     return (en
-      ? 'TEMPRO premium eBooks (EPUB + PDF, separate download links by email after payment is confirmed): Canada FR/EN, taxes included — Business ' + chatPrice('ebook-pro-entreprise') + ', Selling Online/Marketing ' + chatPrice('ebook-pro-marketing') + ', Real Estate Pro ' + chatPrice('ebook-pro-immobilier') + ', Investing RRSP/TFSA ' + chatPrice('ebook-pro-investir') + ', all-4 bundle ' + chatPrice('bundle-ebooks-pro') + ' CAD (value $219.96). USA English, USD taxes included — Tax & Business Playbook ' + chatPrice('ebook-usa-tax-business') + ', Make Money Online ' + chatPrice('ebook-usa-make-money') + ', both-eBooks bundle ' + chatPrice('bundle-ebooks-usa') + ' USD (value $109.98). One currency per order. General information only, no guarantee.\n'
-      : 'eBooks premium TEMPRO (EPUB + PDF, liens de téléchargement séparés par courriel après confirmation du paiement) : Canada FR/EN, taxes incluses — Entreprise ' + chatPrice('ebook-pro-entreprise') + ', Vendre en ligne/marketing ' + chatPrice('ebook-pro-marketing') + ', Immobilier pro ' + chatPrice('ebook-pro-immobilier') + ', Investir REER/CELI ' + chatPrice('ebook-pro-investir') + ', bundle des 4 ' + chatPrice('bundle-ebooks-pro') + ' CAD (valeur 219,96 $). USA en anglais, USD taxes incluses — Tax & Business Playbook ' + chatPrice('ebook-usa-tax-business') + ', Make Money Online ' + chatPrice('ebook-usa-make-money') + ', bundle des 2 ' + chatPrice('bundle-ebooks-usa') + ' USD (valeur 109,98 $). Une devise par commande. Information générale seulement, aucune garantie.\n') + paymentLine;
+      ? 'TEMPRO premium eBooks (read online with no download needed, plus optional EPUB + PDF downloads, by email after payment is confirmed): Canada FR/EN, taxes included — Business ' + chatPrice('ebook-pro-entreprise') + ', Selling Online/Marketing ' + chatPrice('ebook-pro-marketing') + ', Real Estate Pro ' + chatPrice('ebook-pro-immobilier') + ', Investing RRSP/TFSA ' + chatPrice('ebook-pro-investir') + ', all-4 bundle ' + chatPrice('bundle-ebooks-pro') + ' CAD (value $219.96). USA English, USD taxes included — Tax & Business Playbook ' + chatPrice('ebook-usa-tax-business') + ', Make Money Online ' + chatPrice('ebook-usa-make-money') + ', both-eBooks bundle ' + chatPrice('bundle-ebooks-usa') + ' USD (value $109.98). One currency per order. General information only, no guarantee.\n'
+      : 'eBooks premium TEMPRO (lecture en ligne sans télécharger, plus téléchargements optionnels EPUB + PDF, par courriel après confirmation du paiement) : Canada FR/EN, taxes incluses — Entreprise ' + chatPrice('ebook-pro-entreprise') + ', Vendre en ligne/marketing ' + chatPrice('ebook-pro-marketing') + ', Immobilier pro ' + chatPrice('ebook-pro-immobilier') + ', Investir REER/CELI ' + chatPrice('ebook-pro-investir') + ', bundle des 4 ' + chatPrice('bundle-ebooks-pro') + ' CAD (valeur 219,96 $). USA en anglais, USD taxes incluses — Tax & Business Playbook ' + chatPrice('ebook-usa-tax-business') + ', Make Money Online ' + chatPrice('ebook-usa-make-money') + ', bundle des 2 ' + chatPrice('bundle-ebooks-usa') + ' USD (valeur 109,98 $). Une devise par commande. Information générale seulement, aucune garantie.\n') + paymentLine;
   }
   if (!specificEbookCourse && has('cours en ligne', 'online course', 'cours video', 'video course', 'cours', 'courses')) {
     return (en
@@ -2221,8 +2576,8 @@ function chatReply(rawMessage, lang) {
           ? (en ? '\n30-day access, printable PDF report (print to PDF) + optional email report. Estimate only, not CRA-certified.'
                 : '\nAccès 30 jours, rapport imprimable en PDF + envoi du rapport par courriel en option. Estimation seulement, pas certifié ARC.')
           : (p.kind === 'ebook' || p.kind === 'ebook-usa' || p.kind === 'pack-ebooks' || p.kind === 'pack-ebooks-usa')
-            ? (en ? '\nPremium eBook delivered as separate EPUB + PDF download links (FR and EN for Canada eBooks, English for USA eBooks) by email after King confirms your Interac payment. General information only, no guarantee.'
-                  : '\neBook premium livré en liens de téléchargement séparés EPUB + PDF (FR et EN pour les eBooks Canada, anglais pour les USA) par courriel après confirmation de votre paiement Interac par King. Information générale seulement, aucune garantie.')
+            ? (en ? '\nPremium eBook: read it online, no download needed (FR/EN toggle for Canada eBooks, English for USA eBooks), with optional EPUB + PDF downloads, by email after King confirms your Interac payment. General information only, no guarantee.'
+                  : '\neBook premium : lecture en ligne sans télécharger (bascule FR/EN pour les eBooks Canada, anglais pour les USA), avec téléchargements optionnels EPUB + PDF, par courriel après confirmation de votre paiement Interac par King. Information générale seulement, aucune garantie.')
           : (p.kind === 'cours-pro' || p.kind === 'pack-cours')
             ? (en ? '\nOnline course (video lessons only): 4 narrated video modules (commented slides, FR and EN, subtitles — no human presenter), 365-day player access by email after payment is confirmed. General information only, no guarantee.'
                   : '\nCours en ligne (leçons vidéo seulement) : 4 modules vidéo narrés (diapositives commentées, FR et EN, sous-titres — pas de présentateur humain), accès lecteur 365 jours par courriel après confirmation du paiement. Information générale seulement, aucune garantie.')
@@ -2427,6 +2782,11 @@ const server = http.createServer((req, res) => {
     if (rateLimited(req, res, 'download', 120, 15 * 60 * 1000)) return;
     return handleDownload(req, res, url);
   }
+  if (pathname === '/lire') {
+    if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
+    if (rateLimited(req, res, 'access', 120, 15 * 60 * 1000)) return;
+    return handleLire(req, res, url);
+  }
   if (pathname === '/connexion' || pathname === '/login' || pathname === '/signin') {
     if (rateLimited(req, res, 'login', 30, 15 * 60 * 1000)) return;
     if (req.method === 'GET') return handleLoginGet(req, res, url);
@@ -2537,5 +2897,6 @@ module.exports = {
   loadVideos, videoEntry, videoEntryByName, videosConfigured, decryptedVideoRange,
   estimateReerCeli, estimateHypotheque, LETTRES_USA_IDS, EBOOK_CAD_IDS, EBOOK_USA_IDS,
   COURS_PRO, COURS_PRO_IDS, filesForItem, contentFileFor,
+  EBOOK_IDS, ebookLangs, ebookAccess, parseEpub, sanitizeEpubXhtml,
   videosLayout, readVideosSync, readVideos,
 };

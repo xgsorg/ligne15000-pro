@@ -217,8 +217,19 @@ générateur : `../digital-pro-content/ebooks/` (`content.py`,
 stocké en premier, PDF premium avec couverture/table des matières).
 Fichiers dans `content.enc` sous `ebooks/*.epub|pdf` (20 fichiers, aucun
 placeholder accepté par `scripts/build-content.js` : validation `%PDF` /
-`PK`+mimetype EPUB). Téléchargement : `/download?token=&item=<id>&file=fr-epub|fr-pdf|en-epub|en-pdf`
-(14 jours; page membre Premium/USA Premium aussi).
+`PK`+mimetype EPUB). **Lecture en ligne (primaire, sans télécharger)** :
+`/lire?token=&item=<id>&lang=fr|en` — l'EPUB déchiffré en mémoire est
+dézippé (lecteur ZIP minimal stored/deflate, `zlib.inflateRawSync`) et ses
+chapitres XHTML sont sanitisés en HTML propre (table des matières, bascule
+FR/EN quand disponible, USA = EN seulement, couverture en data URI).
+Même auth que les téléchargements : l'id eBook doit être dans les items du
+token download (14 jours, inclusions bundle expansées) ou dans les scopes
+du token accès/cookie membre (Premium/USA Premium, 30 jours) — Essentiel/PRO,
+non payé (token release), falsifié, expiré ou autre item = 403. Le courriel
+Release et le dashboard membre mettent **📖 Lire en ligne** en premier par
+eBook; téléchargements optionnels (secondaires) :
+`/download?token=&item=<id>&file=fr-epub|fr-pdf|en-epub|en-pdf` (14 jours;
+page membre Premium/USA Premium aussi). Aucun changement d'archive/secret.
 
 | id | Produit | Prix |
 |---|---|---|

@@ -51,58 +51,92 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const INTERAC_EMAIL = process.env.INTERAC_EMAIL || 'ligne15000@outlook.com';
 const OWNER_EMAIL = 'ligne15000@outlook.com'; // order + security-alert recipient
 
-// Gumroad (optional card payment; Interac always stays available).
-// Configure in Railway, no code change needed:
-//   GUMROAD_URL=https://<shop>.gumroad.com            (store/generic checkout)
-//   GUMROAD_PRODUCT_LINKS={"product-id":"https://<shop>.gumroad.com/l/xxx",...}
-// Only https://*.gumroad.com links are accepted. Buttons appear in the
-// order result only when configured; delivery still happens only after
-// King confirms payment (Interac OR Gumroad) and clicks Release docs.
-function validGumroadUrl(value) {
-  try {
-    const u = new URL(String(value || '').trim());
-    if (u.protocol !== 'https:') return null;
-    if (u.hostname !== 'gumroad.com' && !u.hostname.endsWith('.gumroad.com')) return null;
-    return u.toString();
-  } catch { return null; }
+// Stripe Checkout (optional card payment; Interac always stays available).
+// Keys come from the environment ONLY — never hard-code a key here.
+//   STRIPE_SECRET_KEY=sk_live_... (or rk_live_... / sk_test_... for tests)
+//   STRIPE_BUSINESS_NAME=TEMPRO   (optional; default TEMPRO)
+// The business name is sent per Checkout Session
+// (branding_settings[display_name] + statement_descriptor_suffix), so each
+// site shows its own business name, never King's personal name. Buttons
+// appear in the order result only when configured; delivery still happens
+// only after King confirms payment (Interac OR Stripe) and clicks
+// Release docs. A Stripe failure never fails the order (Interac remains).
+const STRIPE_DEFAULT_BUSINESS_NAME = 'TEMPRO';
+function stripeBusinessName() {
+  const name = String(process.env.STRIPE_BUSINESS_NAME || '').trim();
+  return (name || STRIPE_DEFAULT_BUSINESS_NAME).slice(0, 80);
 }
-function gumroadProductLinks() {
-  let map = {};
-  try { map = JSON.parse(process.env.GUMROAD_PRODUCT_LINKS || '{}'); } catch { map = {}; }
-  if (!map || typeof map !== 'object' || Array.isArray(map)) return {};
-  const out = {};
-  for (const [id, url] of Object.entries(map)) {
-    const valid = validGumroadUrl(url);
-    if (valid && PRODUCTS[id]) out[id] = valid;
-  }
-  return out;
+function stripeConfigured() {
+  return /^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(String(process.env.STRIPE_SECRET_KEY || '').trim());
 }
-function gumroadConfigured() {
-  return Boolean(validGumroadUrl(process.env.GUMROAD_URL)) ||
-    Object.keys(gumroadProductLinks()).length > 0;
-}
-function gumroadPayment(order, reference) {
-  const links = gumroadProductLinks();
-  const items = order.lines
-    .filter((l) => links[l.id])
-    .map((l) => ({ id: l.id, name: l.name, qty: l.qty, url: links[l.id] }));
-  const url = validGumroadUrl(process.env.GUMROAD_URL);
-  if (!url && items.length === 0) return { enabled: false, url: null, items: [] };
+function stripePayment(order, reference) {
+  if (!stripeConfigured()) return { enabled: false, url: null, businessName: stripeBusinessName() };
   return {
     enabled: true,
-    url,
-    items,
+    url: null, // filled by createStripeCheckoutSession() in handleOrder
+    businessName: stripeBusinessName(),
     instructions:
-      'Ou payez par carte via Gumroad (bouton ci-dessous). Gardez votre référence ' +
-      reference + ' et utilisez le même courriel (' + order.email +
-      ') sur Gumroad pour que le paiement soit associé à votre commande. ' +
+      'Ou payez par carte via Stripe (bouton ci-dessous) — le paiement s’affiche sous le nom « ' +
+      stripeBusinessName() + ' ». Gardez votre référence ' + reference +
+      ' et utilisez le même courriel (' + order.email + '). ' +
       'Livraison après confirmation du paiement, comme pour Interac.',
     instructionsEn:
-      'Or pay by card via Gumroad (button below). Keep your reference ' +
-      reference + ' and use the same email (' + order.email +
-      ') on Gumroad so the payment matches your order. ' +
+      'Or pay by card via Stripe (button below) — the payment shows under the name “' +
+      stripeBusinessName() + '”. Keep your reference ' + reference +
+      ' and use the same email (' + order.email + '). ' +
       'Delivery after payment is confirmed, same as Interac.',
   };
+}
+function stripeCheckoutParams(response) {
+  const business = stripeBusinessName();
+  const descriptor = business.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim().slice(0, 22) || 'TEMPRO';
+  const params = new URLSearchParams();
+  params.set('mode', 'payment');
+  params.set('success_url', PUBLIC_BASE_URL + '/?paiement=stripe-ok&ref=' + encodeURIComponent(response.reference));
+  params.set('cancel_url', PUBLIC_BASE_URL + '/?paiement=stripe-annule&ref=' + encodeURIComponent(response.reference));
+  params.set('customer_email', response.email);
+  params.set('client_reference_id', response.reference);
+  params.set('branding_settings[display_name]', business);
+  params.set('payment_intent_data[statement_descriptor_suffix]', descriptor);
+  params.set('payment_intent_data[description]', business + ' — commande ' + response.reference);
+  params.set('metadata[reference]', response.reference);
+  params.set('metadata[site]', business);
+  params.set('metadata[email]', response.email);
+  response.items.forEach((line, i) => {
+    const unitCents = Math.round((line.lineTotal * 100) / line.qty);
+    params.set('line_items[' + i + '][quantity]', String(line.qty));
+    params.set('line_items[' + i + '][price_data][currency]', String(response.currency || 'CAD').toLowerCase());
+    params.set('line_items[' + i + '][price_data][unit_amount]', String(unitCents));
+    params.set('line_items[' + i + '][price_data][product_data][name]', business + ' — ' + line.name);
+  });
+  return params;
+}
+async function createStripeCheckoutSession(response) {
+  if (!stripeConfigured() || !response.payment || !response.payment.stripe) return null;
+  const apiBase = String(process.env.STRIPE_API_BASE || 'https://api.stripe.com').replace(/\/+$/, '');
+  const res = await fetch(apiBase + '/v1/checkout/sessions', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + String(process.env.STRIPE_SECRET_KEY).trim(),
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Stripe-Version': String(process.env.STRIPE_API_VERSION || '2025-09-30.clover'),
+      'Idempotency-Key': 'TEMPRO-' + response.reference,
+    },
+    body: stripeCheckoutParams(response).toString(),
+    signal: AbortSignal.timeout(10000),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data || typeof data.url !== 'string') {
+    throw new Error('Stripe Checkout session failed (HTTP ' + res.status + ')');
+  }
+  const url = new URL(data.url);
+  const apiOverridden = Boolean(process.env.STRIPE_API_BASE);
+  if (url.protocol !== 'https:' && !apiOverridden) throw new Error('Stripe Checkout URL invalide');
+  if (!apiOverridden && url.hostname !== 'checkout.stripe.com') throw new Error('Stripe Checkout URL invalide');
+  response.payment.stripe.url = data.url;
+  response.payment.stripe.sessionId = typeof data.id === 'string' ? data.id : null;
+  return data.url;
 }
 const MAX_BODY_BYTES = 16 * 1024; // 16 KB
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL ||
@@ -863,7 +897,7 @@ function buildOrderResponse(order) {
   const fmt = (c) => formatMoneyCents(c, currency);
   const total = order.totalCents / 100;
   const interacMessage = reference + ' — ' + order.email;
-  const gumroad = gumroadPayment(order, reference);
+  const stripe = stripePayment(order, reference);
   const hasAbo = order.lines.some((l) => PRODUCTS[l.id].tier);
   const payNote = usd
     ? 'Prices are in USD, taxes included. Payment is by Interac e-Transfer (Canada) to ' + INTERAC_EMAIL +
@@ -880,7 +914,7 @@ function buildOrderResponse(order) {
     '', (usd ? 'Total (taxes included): ' : 'Total (taxes incluses) : ') + fmt(order.totalCents) + ' ' + currency, '',
     payNote,
     'Message du virement : ' + interacMessage,
-    ...(gumroad.enabled ? ['Ou paiement par carte via Gumroad (lien affiché après la commande sur le site), même courriel, référence ' + reference + '.'] : []), '',
+    ...(stripe.enabled ? ['Ou paiement par carte via Stripe (bouton affiché après la commande sur le site, nom affiché : ' + stripeBusinessName() + '), même courriel, référence ' + reference + '.'] : []), '',
     'Merci de m’envoyer mes accès/liens par courriel après réception du paiement.',
     ...(hasAbo ? ['Abonnement : je comprends que c’est un paiement Interac manuel chaque mois, sans renouvellement automatique.'] : []),
   ];
@@ -896,7 +930,7 @@ function buildOrderResponse(order) {
     currency, taxesIncluded: true,
     payment: {
       method: 'Interac e-Transfer', to: INTERAC_EMAIL, amount: total,
-      amountFormatted: fmt(order.totalCents), autodeposit: true, message: interacMessage, gumroad,
+      amountFormatted: fmt(order.totalCents), autodeposit: true, message: interacMessage, stripe,
       instructions: usd ? payNote
         : 'Envoyez un virement Interac de ' + fmt(order.totalCents) + ' CAD à ' + INTERAC_EMAIL +
           ' (dépôt automatique activé, aucune question de sécurité). Dans le message du virement, ' +
@@ -946,10 +980,10 @@ async function sendOrderEmail(response) {
       tot: Math.round(response.total * 100), cur, exp: Date.now() + 30 * DAY,
     });
     const url = PUBLIC_BASE_URL + '/release?token=' + encodeURIComponent(token);
-    releaseLines = ['', 'RELEASE DOCS (après réception du paiement Interac ou Gumroad seulement) :', url];
+    releaseLines = ['', 'RELEASE DOCS (après réception du paiement Interac ou Stripe seulement) :', url];
     releaseSection = {
       title: '🚀 Release docs',
-      rows: [['', 'Quand le paiement (Interac ou Gumroad) est reçu/confirmé, cliquez le bouton : le client recevra ses liens (téléchargements eBooks/Excel/lettres, calculateur, formation, cours en ligne, abonnement) par courriel automatiquement. Lien valide 30 jours, ne le partagez pas.']],
+      rows: [['', 'Quand le paiement (Interac ou Stripe) est reçu/confirmé, cliquez le bouton : le client recevra ses liens (téléchargements eBooks/Excel/lettres, calculateur, formation, cours en ligne, abonnement) par courriel automatiquement. Lien valide 30 jours, ne le partagez pas.']],
       raw: '<div style="padding:16px 14px;"><a href="' + escapeHtml(url) + '" style="display:inline-block;background:#0a2342;color:#e8c766;' +
         'padding:15px 22px;border-radius:10px;text-decoration:none;font-weight:bold;font-size:16px;">✅ Paiement reçu — Release docs</a></div>',
     };
@@ -983,6 +1017,8 @@ function handleOrder(req, res) {
     const result = validateOrder(payload);
     if (result.error) return sendJson(res, 400, { ok: false, error: result.error });
     const response = buildOrderResponse(result);
+    try { await createStripeCheckoutSession(response); }
+    catch { if (response.payment && response.payment.stripe) { response.payment.stripe.enabled = false; response.payment.stripe.url = null; } }
     if (emailjsConfigured()) {
       try {
         await sendOrderEmail(response);
@@ -2578,7 +2614,7 @@ function chatReply(rawMessage, lang) {
   const paymentLineBase = en
     ? 'Payment: Interac e-Transfer to ' + INTERAC_EMAIL + ' (autodeposit, no security question). In the transfer message, always write your order reference + your email (e.g. TEMPRO-XXXXXX — you@example.com). Delivery by email after King confirms payment (Release docs button) — no automatic delivery before payment.'
     : 'Paiement : virement Interac à ' + INTERAC_EMAIL + ' (dépôt automatique, aucune question de sécurité). Dans le message du virement, indiquez toujours votre référence de commande + votre courriel (ex. TEMPRO-XXXXXX — vous@exemple.com). Livraison par courriel après confirmation du paiement par King (bouton Release docs) — aucune livraison automatique avant le paiement.';
-  const paymentLine = paymentLineBase + (gumroadConfigured() ? (en ? ' Or pay by card via Gumroad: the Gumroad button appears after you submit your order on this site (same email, keep your reference).' : ' Ou payez par carte via Gumroad : le bouton Gumroad apparaît après l’envoi de votre commande sur ce site (même courriel, gardez votre référence).') : '');
+  const paymentLine = paymentLineBase + (stripeConfigured() ? (en ? ' Or pay by card via Stripe: the Stripe button appears after you submit your order on this site (same email, keep your reference).' : ' Ou payez par carte via Stripe : le bouton Stripe apparaît après l’envoi de votre commande sur ce site (même courriel, gardez votre référence).') : '');
   const contactLine = en ? 'For anything else, write to ' + OWNER_EMAIL + '.'
     : 'Pour toute autre question, écrivez à ' + OWNER_EMAIL + '.';
   const aboLine = en
@@ -2672,7 +2708,7 @@ function chatReply(rawMessage, lang) {
     return (en ? 'TEMPRO catalogue (Canada CAD + USA USD, taxes included; one currency per order):\n' : 'Catalogue TEMPRO (Canada CAD + USA USD, taxes incluses; une devise par commande) :\n') +
       list + '\n' + aboLine + '\n' + paymentLine;
   }
-  if (has('gumroad', 'interac', 'payer', 'paiement', 'virement', 'pay', 'payment', 'e-transfer', 'etransfer', 'carte de credit', 'credit card')) {
+  if (has('stripe', 'interac', 'payer', 'paiement', 'virement', 'pay', 'payment', 'e-transfer', 'etransfer', 'carte de credit', 'credit card')) {
     return paymentLine + '\n' + (en
       ? 'Place your order on this site first to get your TEMPRO-XXXXXX reference, then send the exact total shown.'
       : 'Passez d\'abord votre commande sur ce site pour obtenir votre référence TEMPRO-XXXXXX, puis envoyez le total exact affiché.');
@@ -2777,7 +2813,7 @@ const server = http.createServer((req, res) => {
     return sendJson(res, 200, {
       ok: true, storage: 'email_only', orders_stored: false,
       email_configured: emailjsConfigured(), chat: true,
-      release_configured: releaseConfigured(), gumroad_configured: gumroadConfigured(), content_placeholder: placeholder,
+      release_configured: releaseConfigured(), stripe_configured: stripeConfigured(), stripe_business_name: stripeBusinessName(), content_placeholder: placeholder,
       videos_configured: videosConfigured(),
       videos_count: loadVideos() ? Object.keys(loadVideos().files).length : 0,
     });
@@ -2949,7 +2985,7 @@ if (require.main === module) {
 }
 module.exports = {
   server, PRODUCTS, EXCEL_IDS, LETTRES_IDS, ITEM_FILES, entitlementsFor, tierScope,
-  validateOrder, buildOrderResponse, formatCAD, chatReply, emailjsConfigured,
+  validateOrder, buildOrderResponse, formatCAD, chatReply, emailjsConfigured, stripeConfigured, stripeBusinessName, stripeCheckoutParams, createStripeCheckoutSession,
   signToken, verifyToken, releaseConfigured, estimateTax, estimateTaxUSA, buildClientLinks, productCurrency, formatMoneyCents, USA_GUIDE_IDS, EXCEL_USA_IDS,
   loadVideos, videoEntry, videoEntryByName, videosConfigured, decryptedVideoRange,
   estimateReerCeli, estimateHypotheque, LETTRES_USA_IDS, EBOOK_CAD_IDS, EBOOK_USA_IDS,

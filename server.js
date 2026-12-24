@@ -5,7 +5,7 @@
  *
  * Order model: email-only. NO database, NO order storage, NO IP logging.
  * POST /api/order validates, computes the total server-side, generates a
- * PRO-XXXXXX reference, emails the order to the owner via EmailJS when
+ * TEMPRO-XXXXXX reference, emails the order to the owner via EmailJS when
  * configured (failure never fails the order) and always returns Interac
  * e-Transfer instructions plus a prefilled mailto: fallback link.
  *
@@ -361,8 +361,8 @@ function buildHtmlEmail(subject, sections) {
   const when = new Date().toLocaleString('fr-CA', { timeZone: 'America/Toronto', dateStyle: 'full', timeStyle: 'short' });
   return '<div style="margin:0;padding:24px 12px;background:#eef2f7;font-family:Arial,Helvetica,sans-serif;">' +
     '<div style="max-width:680px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #d7e1ec;">' +
-    '<div style="background:#0a2342;padding:22px 24px;border-bottom:5px solid #c9a227;">' +
-    '<div style="color:#ffffff;font-size:26px;font-weight:bold;letter-spacing:1px;">LIGNE <span style="color:#e8c766;">15000 PRO</span></div>' +
+    '<div style="background:#06281d;padding:22px 24px;border-bottom:5px solid #b7f04a;">' +
+    '<div style="color:#ffffff;font-size:26px;font-weight:bold;letter-spacing:1px;">TEM<span style="color:#b7f04a;">PRO</span></div>' +
     '<div style="color:#cfe2f2;font-size:14px;margin-top:6px;line-height:1.5;">' + escapeHtml(subject) + '</div>' +
     '<div style="color:#8fb4d4;font-size:12px;margin-top:4px;">Reçu le ' + escapeHtml(when) + ' (heure de Toronto)</div></div>' +
     '<div style="padding:4px 20px 22px;">' + body + '</div>' +
@@ -377,7 +377,7 @@ async function sendEmailJS({ name, email, replyTo, subject, message, htmlMessage
     template_id: process.env.EMAILJS_TEMPLATE_ID,
     user_id: process.env.EMAILJS_PUBLIC_KEY,
     template_params: {
-      name: name || 'TEMPRO',
+      name: name || 'TEMPRO', from_name: 'TEMPRO', brand: 'TEMPRO',
       email: email && EMAIL_RE.test(email) ? email : validReply,
       reply_to: validReply,
       to_email: toEmail && EMAIL_RE.test(toEmail) ? toEmail : OWNER_EMAIL,
@@ -430,7 +430,7 @@ function alertSecurity(type, count) {
   lastSecurityAlertAt = now;
   const safeType = String(type || 'unknown').replace(/[^a-z_]/gi, '').slice(0, 40) || 'unknown';
   const safeCount = Number.isInteger(count) ? count : 0;
-  const logFallback = () => console.warn('LIGNE15000PRO security alert (log-only): type=' + safeType +
+  const logFallback = () => console.warn('TEMPRO security alert (log-only): type=' + safeType +
     ' count=' + safeCount + ' at=' + new Date(now).toISOString() + ' block=30min');
   if (!emailjsConfigured()) return logFallback();
   const subject = 'Alerte sécurité TEMPRO — ' + safeType;
@@ -522,7 +522,7 @@ function makeReference() {
   const bytes = crypto.randomBytes(6);
   let code = '';
   for (const b of bytes) code += alphabet[b % alphabet.length];
-  return 'PRO-' + code;
+  return 'TEMPRO-' + code;
 }
 function cleanText(value, maxLen) {
   if (typeof value !== 'string') return null;
@@ -572,7 +572,7 @@ function verifyToken(token, type) {
   if (!payload || payload.t !== type) return null;
   if (!Number.isFinite(payload.exp) || Date.now() > payload.exp) return null;
   if (!EMAIL_RE.test(String(payload.e || ''))) return null;
-  if (typeof payload.r !== 'string' || !/^PRO-[A-Z0-9]{6}$/.test(payload.r)) return null;
+  if (typeof payload.r !== 'string' || !/^(TEMPRO|PRO)-[A-Z0-9]{6}$/.test(payload.r)) return null;
   if (type === 'release') {
     if (!Array.isArray(payload.i) || !payload.i.length || payload.i.length > 40) return null;
     if (!payload.i.every((id) => PRODUCTS[id])) return null;
@@ -2520,8 +2520,8 @@ function chatReply(rawMessage, lang) {
     ? 'Everything here is general information only, not personalized advice, with no guarantee of a refund or of not being audited. The calculator gives an estimate only and is not CRA-certified.'
     : 'Tout ici est de l\'information générale seulement, pas un conseil personnalisé, sans garantie de remboursement ni d\'absence d\'audit. Le calculateur donne une estimation seulement et n\'est pas certifié ARC.';
   const paymentLine = en
-    ? 'Payment: Interac e-Transfer to ' + INTERAC_EMAIL + ' (autodeposit, no security question). In the transfer message, always write your order reference + your email (e.g. PRO-XXXXXX — you@example.com). Delivery by email after King confirms payment (Release docs button) — no automatic delivery before payment.'
-    : 'Paiement : virement Interac à ' + INTERAC_EMAIL + ' (dépôt automatique, aucune question de sécurité). Dans le message du virement, indiquez toujours votre référence de commande + votre courriel (ex. PRO-XXXXXX — vous@exemple.com). Livraison par courriel après confirmation du paiement par King (bouton Release docs) — aucune livraison automatique avant le paiement.';
+    ? 'Payment: Interac e-Transfer to ' + INTERAC_EMAIL + ' (autodeposit, no security question). In the transfer message, always write your order reference + your email (e.g. TEMPRO-XXXXXX — you@example.com). Delivery by email after King confirms payment (Release docs button) — no automatic delivery before payment.'
+    : 'Paiement : virement Interac à ' + INTERAC_EMAIL + ' (dépôt automatique, aucune question de sécurité). Dans le message du virement, indiquez toujours votre référence de commande + votre courriel (ex. TEMPRO-XXXXXX — vous@exemple.com). Livraison par courriel après confirmation du paiement par King (bouton Release docs) — aucune livraison automatique avant le paiement.';
   const contactLine = en ? 'For anything else, write to ' + OWNER_EMAIL + '.'
     : 'Pour toute autre question, écrivez à ' + OWNER_EMAIL + '.';
   const aboLine = en
@@ -2617,8 +2617,8 @@ function chatReply(rawMessage, lang) {
   }
   if (has('interac', 'payer', 'paiement', 'virement', 'pay', 'payment', 'e-transfer', 'etransfer', 'carte de credit', 'credit card')) {
     return paymentLine + '\n' + (en
-      ? 'Place your order on this site first to get your PRO-XXXXXX reference, then send the exact total shown.'
-      : 'Passez d\'abord votre commande sur ce site pour obtenir votre référence PRO-XXXXXX, puis envoyez le total exact affiché.');
+      ? 'Place your order on this site first to get your TEMPRO-XXXXXX reference, then send the exact total shown.'
+      : 'Passez d\'abord votre commande sur ce site pour obtenir votre référence TEMPRO-XXXXXX, puis envoyez le total exact affiché.');
   }
   if (has('livraison', 'delai', 'recevoir', 'quand', 'delivery', 'when', 'receive', 'instant', 'acces', 'access')) {
     return (en
@@ -2627,8 +2627,8 @@ function chatReply(rawMessage, lang) {
   }
   if (has('commander', 'acheter', 'order', 'buy', 'comment ca marche', 'how it works', 'how do i')) {
     return en
-      ? 'To order: 1) choose your product(s) on this site and submit the order form to get your PRO-XXXXXX reference; 2) send the Interac e-Transfer for the exact total to ' + INTERAC_EMAIL + ' (autodeposit) with your reference + email in the transfer message; 3) after King confirms payment, your access/download links arrive by email.'
-      : 'Pour commander : 1) choisissez votre ou vos produits sur ce site et envoyez le formulaire pour obtenir votre référence PRO-XXXXXX; 2) envoyez le virement Interac du total exact à ' + INTERAC_EMAIL + ' (dépôt automatique) avec votre référence + votre courriel dans le message du virement; 3) après confirmation du paiement par King, vos liens d\'accès/téléchargement arrivent par courriel.';
+      ? 'To order: 1) choose your product(s) on this site and submit the order form to get your TEMPRO-XXXXXX reference; 2) send the Interac e-Transfer for the exact total to ' + INTERAC_EMAIL + ' (autodeposit) with your reference + email in the transfer message; 3) after King confirms payment, your access/download links arrive by email.'
+      : 'Pour commander : 1) choisissez votre ou vos produits sur ce site et envoyez le formulaire pour obtenir votre référence TEMPRO-XXXXXX; 2) envoyez le virement Interac du total exact à ' + INTERAC_EMAIL + ' (dépôt automatique) avec votre référence + votre courriel dans le message du virement; 3) après confirmation du paiement par King, vos liens d\'accès/téléchargement arrivent par courriel.';
   }
   if (has('taxe', 'tax', 'tps', 'tvq', 'gst', 'qst', 'incluse', 'included')) {
     return en

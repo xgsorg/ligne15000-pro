@@ -1,4 +1,4 @@
-# LIGNE 15000 PRO
+# TEMPRO
 
 Outils fiscaux numériques (Québec / fédéral) : calculateur de remboursement,
 templates Excel, formation impôts en **vidéos narrées FR/EN + modules écrits**,
@@ -33,7 +33,7 @@ n'est envoyé à l'ARC/Revenu Québec.
 ## Flux commande → livraison
 
 1. `POST /api/order` : validation, total calculé **côté serveur**, référence
-   `PRO-XXXXXX`, instructions Interac + lien `mailto:` de secours. Si EmailJS
+   `TEMPRO-XXXXXX`, instructions Interac + lien `mailto:` de secours. Si EmailJS
    est configuré, la commande part en courriel HTML pro à
    `ligne15000@outlook.com` (reply-to = client) avec le gros bouton
    **« ✅ Paiement reçu — Release docs »** — ce lien signé (HMAC, 30 jours,

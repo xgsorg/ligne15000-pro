@@ -76,7 +76,7 @@ const I18N_EN = {
   'd_bundle-pro': 'Calculators for 1 year (refund + RRSP/TFSA + mortgage) + all 4 Excel templates + the complete training (narrated FR/EN videos + written modules, 365 days) + all 4 letter template sets + the 3 online video courses (365 days) + all 4 separate PRO eBooks (EPUB + PDF FR/EN). One payment, all your access by email after payment is confirmed.',
   howTitle: 'How it works',
   step1Title: 'Order',
-  step1Text: 'Choose your products, enter your name and email. You get an order reference (e.g. PRO-XXXXXX). Nothing is stored on this site.',
+  step1Text: 'Choose your products, enter your name and email. You get an order reference (e.g. TEMPRO-XXXXXX). Nothing is stored on this site.',
   step2Title: 'Pay by Interac e-Transfer',
   step2Text: 'Send the total (taxes included) by Interac e-Transfer to <strong>ligne15000@outlook.com</strong> — autodeposit, no security question. Put your reference and email in the transfer message. Subscriptions renew manually each month, with no automatic charge.',
   step3Title: 'Get your access',
@@ -95,7 +95,7 @@ const I18N_EN = {
   faq1q: 'How will I receive my access?',
   faq1a: 'By email, at the address in the form, after King confirms your Interac payment (Release docs button). Download links valid 14 days, calculator 30 days (1 year with the all-in-one), training 365 days, subscription member page 30 days.',
   faq2q: 'How do I pay?',
-  faq2a: 'By Interac e-Transfer to <strong>ligne15000@outlook.com</strong>, autodeposit enabled. You must put your PRO-XXXXXX reference and your email in the transfer message.',
+  faq2a: 'By Interac e-Transfer to <strong>ligne15000@outlook.com</strong>, autodeposit enabled. You must put your TEMPRO-XXXXXX reference and your email in the transfer message.',
   faq3q: 'Do subscriptions renew automatically?',
   faq3a: 'No. Each subscription month is a new manual Interac payment. No card charge, no automatic renewal: you only pay for the months you want.',
   faq4q: 'Is the training video or written?',
@@ -233,7 +233,7 @@ const STR = {
   },
 };
 let lang = 'fr';
-try { const s = window.localStorage.getItem('ligne15000pro-lang'); if (s === 'en' || s === 'fr') lang = s; } catch (e) {}
+try { const s = window.localStorage.getItem('tempro-lang'); if (s === 'en' || s === 'fr') lang = s; } catch (e) {}
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 const t = (k) => STR[lang][k];
@@ -285,7 +285,7 @@ $$('.add-to-cart').forEach((btn) => btn.addEventListener('click', () => {
 // --- FR/EN toggle ---
 function applyLang(next) {
   lang = next === 'en' ? 'en' : 'fr';
-  try { window.localStorage.setItem('ligne15000pro-lang', lang); } catch (e) {}
+  try { window.localStorage.setItem('tempro-lang', lang); } catch (e) {}
   document.documentElement.lang = lang === 'en' ? 'en-CA' : 'fr-CA';
   $$('[data-i18n]').forEach((el) => {
     if (el._frText === undefined) el._frText = el.textContent;

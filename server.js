@@ -2501,7 +2501,7 @@ function handleCoursIndex(req, res, url) {
     const hasWritten = byN.has(n);
     blocks.push('<h2>Module ' + n + '</h2>' +
       (hasVideo
-        ? '<video controls preload="metadata" src="/video/module-' + n + '-' + lang + '.mp4?token=' + t + '"></video>'
+        ? '<video controls preload="metadata" src="/video/module-' + n + '-' + lang + '.mp4?token=' + t + '"></video><p><a href="/video/module-' + n + '-' + lang + '.mp4?token=' + t + '&download=1" download>⬇ Télécharger MP4 (tous lecteurs)</a></p>'
         : '<p class="warn">🎬 Vidéo en préparation / Video coming soon — le module écrit ci-dessous est déjà disponible.</p>') +
       (hasWritten
         ? '<p><a class="btn" href="/cours/module-' + n + '?token=' + t + '">📖 ' +
@@ -2565,7 +2565,7 @@ function handleCoursUsaIndex(req, res, url) {
     const hasWritten = byN.has(n);
     blocks.push('<h2>Module ' + n + ' — ' + escapeHtml(titles[n - 1]) + '</h2>' +
       (hasVideo
-        ? '<video controls preload="metadata" src="/video/usa-module-' + n + '-en.mp4?token=' + t + '"></video>'
+        ? '<video controls preload="metadata" src="/video/usa-module-' + n + '-en.mp4?token=' + t + '"></video><p><a href="/video/usa-module-' + n + '-en.mp4?token=' + t + '&download=1" download>⬇ Download MP4 (any player)</a></p>'
         : '<p class="warn">🎬 Video coming soon — the written module below is already available.</p>') +
       (hasWritten
         ? '<p><a class="btn" href="/cours-usa/module-' + n + '?token=' + t + '">📖 Read written module ' + n + '</a></p>'
@@ -2614,7 +2614,7 @@ function handleCoursProIndex(req, res, url, courseId) {
     const hasVideo = !!videoEntryByName(name) || !!videoFileByName(name);
     blocks.push('<h2>Module ' + n + ' — ' + escapeHtml(course.modules[n - 1][lang]) + '</h2>' +
       (hasVideo
-        ? '<video controls preload="metadata" src="/video/' + name + '?token=' + t + '"></video>'
+        ? '<video controls preload="metadata" src="/video/' + name + '?token=' + t + '"></video><p><a href="/video/' + name + '?token=' + t + '&download=1" download>⬇ Télécharger MP4 (tous lecteurs) / Download MP4</a></p>'
         : '<p class="warn">🎬 Vidéo en préparation / Video coming soon.</p>'));
   }
   const ebookLinks = ''; // cours = vidéos seulement; eBooks = produits séparés
@@ -2658,8 +2658,11 @@ function streamVideo(req, res, entry, file) {
       '<h1>🎬 Vidéo en préparation</h1><p>Cette leçon vidéo arrive bientôt. Le module écrit est disponible sur la page de la formation.</p>', 404));
   }
   const size = entry ? entry.size : fs.statSync(file).size;
+  const dl = /[?&]download=1(?:&|$)/.test(req.url || '');
+  const fname = (entry && entry.name) || (file ? require('path').basename(file) : 'video.mp4');
   const headers = {
     ...securityHeaders(), 'Content-Type': 'video/mp4',
+    ...(dl ? { 'Content-Disposition': 'attachment; filename="' + fname + '"' } : {}),
     'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store',
   };
   let start = 0, end = size - 1, partial = false;

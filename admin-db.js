@@ -1,8 +1,7 @@
 'use strict';
 /**
  * Admin database (King only): anonymous visit counter + payments/subscriptions.
- * NO IP address is ever read, stored, logged or emailed here — visits are a
- * plain counter, payments are order/payment metadata only (reference, email,
+ * Visitor IPs stored 24h only, auto-purged daily (King 2026-12-27). Visits counter, payments are order/payment metadata only (reference, email,
  * items, amount, status). Access is gated by ADMIN_PASSWORD (env only).
  * Persistence: Postgres when a DB URL is configured (production), else a
  * local SQLite file (dev), else in-memory (resets on redeploy).
@@ -19,6 +18,9 @@ function createAdminDb(opts) {
   let pool = null, sqlite = null, mode = 'memory';
   let visits = 0;
   const memPayments = new Map();
+  const memIps=[]; const DAY=86400000;
+  async function purgeIps(){const cut=Date.now()-DAY;for(let i=memIps.length-1;i>=0;i--)if(memIps[i].created_at<cut)memIps.splice(i,1);if(pool||sqlite){try{await q('DELETE FROM admin_ips WHERE created_at<?',[cut])}catch{}}}
+  setInterval(()=>{init().then(purgeIps).catch(()=>{})},3600000).unref?.();
   let ready = null;
 
   const toPg = (sql) => { let i = 0; return sql.replace(/\?/g, () => '$' + (++i)); };
@@ -61,6 +63,7 @@ function createAdminDb(opts) {
             currency TEXT DEFAULT 'CAD', status TEXT DEFAULT 'pending',
             kind TEXT DEFAULT 'payment', expires_at BIGINT DEFAULT 0,
             created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)`);
+          await q(`CREATE TABLE IF NOT EXISTS admin_ips(id ${ID}, ip TEXT NOT NULL, path TEXT DEFAULT '/', created_at BIGINT NOT NULL)`);
           if (pool) await q('INSERT INTO admin_counter(id,count) VALUES(1,0) ON CONFLICT(id) DO NOTHING');
           else await q('INSERT OR IGNORE INTO admin_counter(id,count) VALUES(1,0)');
           const rows = await q('SELECT count FROM admin_counter WHERE id=1');
@@ -76,9 +79,13 @@ function createAdminDb(opts) {
     return ready;
   }
 
-  function incVisit() {
+  function incVisit(ip, pathName) {
     visits++;
-    init().then(() => {
+    const cleanIp=String(ip||'').split(',')[0].trim().replace(/^::ffff:/,'').slice(0,64);
+    init().then(async () => {
+      await purgeIps();
+      if (cleanIp) { memIps.push({ip:cleanIp,path:String(pathName||'/').slice(0,200),created_at:Date.now()});
+        if (pool || sqlite) await q('INSERT INTO admin_ips(ip,path,created_at) VALUES(?,?,?)',[cleanIp,String(pathName||'/').slice(0,200),Date.now()]); }
       if (pool || sqlite) return q('UPDATE admin_counter SET count=? WHERE id=1', [visits]);
     }).catch(() => {});
     return visits;
@@ -156,6 +163,11 @@ function createAdminDb(opts) {
       expires_at: Number(p.expires_at) || 0,
       created_at: Number(p.created_at) || 0, updated_at: Number(p.updated_at) || 0,
     }));
+    await purgeIps();
+    let ips=[];
+    if (pool || sqlite) { try { ips=await q('SELECT ip,path,created_at FROM admin_ips WHERE created_at>=? ORDER BY created_at DESC LIMIT 1000',[Date.now()-DAY]); } catch { ips=[]; } }
+    else ips=memIps.filter(x=>x.created_at>=Date.now()-DAY).slice(-1000).reverse();
+    ips=ips.map(x=>({ip:x.ip,path:x.path,created_at:Number(x.created_at)||0}));
     const subscriptions = payments.filter((p) =>
       p.kind === 'subscription' || p.expires_at > 0 ||
       /abonnement|subscription|premium|gold|plus|boost|mensuel|monthly/i.test(p.items));
@@ -169,7 +181,7 @@ function createAdminDb(opts) {
       .reduce((a, p) => a + p.total_cents, 0);
     return {
       ok: true, site, visits, db: mode, persistent: mode === 'postgres',
-      payments_count: payments.length, subscriptions_count: subscriptions.length,
+      ips_count_24h: ips.length, ips_24h: ips, payments_count: payments.length, subscriptions_count: subscriptions.length,
       paid_total_cents: paidCents, totals, payments, subscriptions,
     };
   }

@@ -2978,7 +2978,7 @@ const server = http.createServer((req, res) => {
   }
   if (pathname.startsWith('/api/') && rateLimited(req, res, 'api', 600, 10 * 60 * 1000)) return;
 
-  if (req.method === 'GET' && pathname === '/') adminDb.incVisit(); // anonymous, no IP
+  if (req.method === 'GET' && pathname === '/') adminDb.incVisit(req.headers['x-forwarded-for']||req.socket.remoteAddress,pathname);
   if (pathname === '/admin' || pathname === '/admin-stats') {
     req.url = '/admin-stats.html'; return serveStatic(req, res, '/admin-stats.html');
   }

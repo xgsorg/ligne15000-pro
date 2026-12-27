@@ -22,14 +22,16 @@
  * USA training = 4 narrated EN video modules + written; REER/CELI and
  * mortgage calculators are projections/estimates only; all prices (CAD and
  * USD) are taxes included;
- * (no human presenter/avatar claimed); the 12 videos (854x480) live inside
- * videos.enc.part1..5 (chunked AES-256-GCM, range-streamed decrypted in
+ * (no human presenter/avatar claimed); the 104 videos (854x480) live inside
+ * videos.enc.part1..N (chunked AES-256-GCM, range-streamed decrypted in
  * memory; the parts are read as one concatenated archive),
  * subscriptions are manual monthly Interac (no auto-renewal), delivery
  * happens after King confirms payment, no refund/audit guarantee, and the
  * calculator is an estimate only — not CRA-certified, not tax filing.
- * eBooks PRO (EPUB+PDF, CAD FR/EN + USA EN) and 3 online courses
- * (marketing/immobilier/investir, 4 narrated video modules FR/EN only —
+ * eBooks PRO (EPUB+PDF, CAD FR/EN + USA EN) and 7 online courses
+ * (marketing/immobilier/investir 4 modules; vente-en-ligne/tiktok/
+ * comptabilite/paie 8 modules; EVERY video module of every course
+ * (formation 6, USA 4 included) runs 30+ minutes, narrated video FR/EN only —
  * eBooks are separate products,
  * 365-day player) follow the same Release-docs-only delivery. eBooks also
  * read online (no download needed) at /lire?token=&item=<ebook-id>&lang=
@@ -151,7 +153,7 @@ const VIDEOS_ENC_PATH = path.join(__dirname, 'videos.enc');
 // videos.enc (local rebuild before splitting) is still accepted as fallback.
 function videosPartPaths() {
   const paths = [];
-  for (let n = 1; n <= 24; n++) {
+  for (let n = 1; n <= 128; n++) {
     const partPath = path.join(__dirname, 'videos.enc.part' + n);
     if (!fs.existsSync(partPath)) break;
     paths.push(partPath);
@@ -172,7 +174,7 @@ const PRODUCTS = {
   'excel-budget': { id: 'excel-budget', name: 'Template Excel — Budget et suivi des dépenses', nameEn: 'Excel Template — Budget & Expense Tracker', priceCents: 4499, kind: 'excel' },
   'excel-acomptes': { id: 'excel-acomptes', name: 'Template Excel — Acomptes provisionnels', nameEn: 'Excel Template — Tax Instalments', priceCents: 4499, kind: 'excel' },
   'pack-excel': { id: 'pack-excel', name: 'Pack Excel — Les 4 templates', nameEn: 'Excel Pack — All 4 Templates', priceCents: 14999, kind: 'pack' },
-  'formation': { id: 'formation', name: 'Formation impôts complète (6 modules vidéo narrés FR/EN + modules écrits)', nameEn: 'Complete Tax Training (6 narrated video modules FR/EN + written modules)', priceCents: 19999, kind: 'formation' },
+  'formation': { id: 'formation', name: 'Formation impôts complète (6 modules vidéo narrés FR/EN de 30+ min + modules écrits)', nameEn: 'Complete Tax Training (6 narrated video modules FR/EN, 30+ min each + written modules)', priceCents: 34999, kind: 'formation' },
   'lettres-arc': { id: 'lettres-arc', name: 'Modèles de lettres — ARC (Agence du revenu du Canada)', nameEn: 'Letter Templates — CRA', priceCents: 2999, kind: 'lettres' },
   'lettres-rq': { id: 'lettres-rq', name: 'Modèles de lettres — Revenu Québec', nameEn: 'Letter Templates — Revenu Québec', priceCents: 2999, kind: 'lettres' },
   'lettres-employeur': { id: 'lettres-employeur', name: 'Modèles de lettres — Employeur', nameEn: 'Letter Templates — Employer', priceCents: 2999, kind: 'lettres' },
@@ -180,18 +182,26 @@ const PRODUCTS = {
   'pack-lettres': { id: 'pack-lettres', name: 'Pack lettres — Les 4 ensembles de modèles', nameEn: 'Letter Pack — All 4 Template Sets', priceCents: 7999, kind: 'pack' },
   'abo-essentiel': { id: 'abo-essentiel', name: 'Abonnement Essentiel (calculateur + lettres) — 1 mois', nameEn: 'Essential Subscription (calculator + letters) — 1 month', priceCents: 2999, kind: 'abonnement', tier: 'essentiel', recurring: 'mois' },
   'abo-pro': { id: 'abo-pro', name: 'Abonnement PRO (calculateurs + lettres + Excel) — 1 mois', nameEn: 'PRO Subscription (calculators + letters + Excel) — 1 month', priceCents: 5999, kind: 'abonnement', tier: 'pro', recurring: 'mois' },
-  'abo-premium': { id: 'abo-premium', name: 'Abonnement Premium (tout + formation + cours PRO + eBooks PRO) — 1 mois', nameEn: 'Premium Subscription (everything + training + PRO courses + PRO eBooks) — 1 month', priceCents: 9999, kind: 'abonnement', tier: 'premium', recurring: 'mois' },
-  'bundle-pro': { id: 'bundle-pro', name: 'Tout-en-un PRO (calculateurs 1 an + Excel + formation + lettres + cours PRO + eBooks PRO)', nameEn: 'PRO All-in-One (calculators 1 year + Excel + training + letters + PRO courses + PRO eBooks)', priceCents: 49999, kind: 'bundle' },
+  'abo-premium': { id: 'abo-premium', name: 'Abonnement Premium (tout + formation + cours PRO + eBooks PRO) — 1 mois', nameEn: 'Premium Subscription (everything + training + PRO courses + PRO eBooks) — 1 month', priceCents: 12999, kind: 'abonnement', tier: 'premium', recurring: 'mois' },
+  'bundle-pro': { id: 'bundle-pro', name: 'Tout-en-un PRO (calculateurs 1 an + Excel + formation + lettres + cours PRO + eBooks PRO)', nameEn: 'PRO All-in-One (calculators 1 year + Excel + training + letters + PRO courses + PRO eBooks)', priceCents: 99999, kind: 'bundle' },
   // --- eBooks PRO (EPUB + PDF, FR/EN, taxes incluses) + cours en ligne ---
-  'ebook-pro-entreprise': { id: 'ebook-pro-entreprise', name: 'eBook PRO — Entreprise : comptabilité, impôts et taxes (EPUB + PDF FR/EN)', nameEn: 'PRO eBook — Business: Bookkeeping, Taxes & Sales Tax (EPUB + PDF FR/EN)', priceCents: 5999, kind: 'ebook' },
-  'ebook-pro-marketing': { id: 'ebook-pro-marketing', name: 'eBook PRO — Vendre en ligne : marketing digital et argent (EPUB + PDF FR/EN)', nameEn: 'PRO eBook — Selling Online: Digital Marketing & Money (EPUB + PDF FR/EN)', priceCents: 4999, kind: 'ebook' },
-  'ebook-pro-immobilier': { id: 'ebook-pro-immobilier', name: 'eBook PRO — Immobilier pro : locatif, flip, financement (EPUB + PDF FR/EN)', nameEn: 'PRO eBook — Real Estate Pro: Rentals, Flips & Financing (EPUB + PDF FR/EN)', priceCents: 5999, kind: 'ebook' },
-  'ebook-pro-investir': { id: 'ebook-pro-investir', name: 'eBook PRO — Investir : REER, CELI et bourse (EPUB + PDF FR/EN)', nameEn: 'PRO eBook — Investing: RRSP, TFSA & Stocks (EPUB + PDF FR/EN)', priceCents: 4999, kind: 'ebook' },
-  'bundle-ebooks-pro': { id: 'bundle-ebooks-pro', name: 'Bundle eBooks PRO — Les 4 eBooks (EPUB + PDF FR/EN)', nameEn: 'PRO eBook Bundle — All 4 eBooks (EPUB + PDF FR/EN)', priceCents: 16999, kind: 'pack-ebooks' },
-  'cours-marketing': { id: 'cours-marketing', name: 'Cours — Vendre en ligne & marketing digital (4 vidéos FR/EN)', nameEn: 'Course — Selling Online & Digital Marketing (4 videos FR/EN)', priceCents: 17999, kind: 'cours-pro' },
-  'cours-immobilier': { id: 'cours-immobilier', name: 'Cours — Immobilier pro : locatif & flip (4 vidéos FR/EN)', nameEn: 'Course — Real Estate Pro: Rentals & Flips (4 videos FR/EN)', priceCents: 19999, kind: 'cours-pro' },
-  'cours-investir': { id: 'cours-investir', name: 'Cours — Investir & argent : REER/CELI/bourse (4 vidéos FR/EN)', nameEn: 'Course — Investing & Money: RRSP/TFSA/Stocks (4 videos FR/EN)', priceCents: 17999, kind: 'cours-pro' },
-  'bundle-cours-pro': { id: 'bundle-cours-pro', name: 'Bundle cours PRO — Les 3 cours (vidéos FR/EN)', nameEn: 'PRO Course Bundle — All 3 Courses (videos FR/EN)', priceCents: 44999, kind: 'pack-cours' },
+  'ebook-pro-entreprise': { id: 'ebook-pro-entreprise', name: 'eBook PRO — Entreprise : comptabilité, impôts et taxes (EPUB + PDF FR/EN)', nameEn: 'PRO eBook — Business: Bookkeeping, Taxes & Sales Tax (EPUB + PDF FR/EN)', priceCents: 8999, kind: 'ebook' },
+  'ebook-pro-marketing': { id: 'ebook-pro-marketing', name: 'eBook PRO — Vendre en ligne : marketing digital et argent (EPUB + PDF FR/EN)', nameEn: 'PRO eBook — Selling Online: Digital Marketing & Money (EPUB + PDF FR/EN)', priceCents: 7999, kind: 'ebook' },
+  'ebook-pro-immobilier': { id: 'ebook-pro-immobilier', name: 'eBook PRO — Immobilier pro : locatif, flip, financement (EPUB + PDF FR/EN)', nameEn: 'PRO eBook — Real Estate Pro: Rentals, Flips & Financing (EPUB + PDF FR/EN)', priceCents: 8999, kind: 'ebook' },
+  'ebook-pro-investir': { id: 'ebook-pro-investir', name: 'eBook PRO — Investir : REER, CELI et bourse (EPUB + PDF FR/EN)', nameEn: 'PRO eBook — Investing: RRSP, TFSA & Stocks (EPUB + PDF FR/EN)', priceCents: 7999, kind: 'ebook' },
+  'ebook-pro-vente-en-ligne': { id: 'ebook-pro-vente-en-ligne', name: 'eBook PRO — Boutique en ligne : e-commerce rentable (EPUB + PDF FR/EN)', nameEn: 'PRO eBook — Online Store: Profitable E-Commerce (EPUB + PDF FR/EN)', priceCents: 7999, kind: 'ebook' },
+  'ebook-pro-tiktok': { id: 'ebook-pro-tiktok', name: 'eBook PRO — TikTok : audience, live et revenus (EPUB + PDF FR/EN)', nameEn: 'PRO eBook — TikTok: Audience, Lives & Income (EPUB + PDF FR/EN)', priceCents: 7999, kind: 'ebook' },
+  'ebook-pro-comptabilite': { id: 'ebook-pro-comptabilite', name: 'eBook PRO — Comptabilité d’entreprise sans chaos (EPUB + PDF FR/EN)', nameEn: 'PRO eBook — Business Bookkeeping Without the Chaos (EPUB + PDF FR/EN)', priceCents: 8999, kind: 'ebook' },
+  'ebook-pro-paie': { id: 'ebook-pro-paie', name: 'eBook PRO — Paie au Québec sans erreurs (EPUB + PDF FR/EN)', nameEn: 'PRO eBook — Québec Payroll Without the Errors (EPUB + PDF FR/EN)', priceCents: 8999, kind: 'ebook' },
+  'bundle-ebooks-pro': { id: 'bundle-ebooks-pro', name: 'Bundle eBooks PRO — Les 8 eBooks (EPUB + PDF FR/EN)', nameEn: 'PRO eBook Bundle — All 8 eBooks (EPUB + PDF FR/EN)', priceCents: 39999, kind: 'pack-ebooks' },
+  'cours-marketing': { id: 'cours-marketing', name: 'Cours — Vendre en ligne & marketing digital (4 vidéos FR/EN de 30+ min)', nameEn: 'Course — Selling Online & Digital Marketing (4 videos FR/EN, 30+ min each)', priceCents: 29999, kind: 'cours-pro' },
+  'cours-immobilier': { id: 'cours-immobilier', name: 'Cours — Immobilier pro : locatif & flip (4 vidéos FR/EN de 30+ min)', nameEn: 'Course — Real Estate Pro: Rentals & Flips (4 videos FR/EN, 30+ min each)', priceCents: 29999, kind: 'cours-pro' },
+  'cours-investir': { id: 'cours-investir', name: 'Cours — Investir & argent : REER/CELI/bourse (4 vidéos FR/EN de 30+ min)', nameEn: 'Course — Investing & Money: RRSP/TFSA/Stocks (4 videos FR/EN, 30+ min each)', priceCents: 29999, kind: 'cours-pro' },
+  'cours-vente-en-ligne': { id: 'cours-vente-en-ligne', name: 'Cours — Boutique en ligne : e-commerce rentable (8 vidéos FR/EN de 30+ min)', nameEn: 'Course — Online Store: Profitable E-Commerce (8 videos FR/EN, 30+ min each)', priceCents: 39999, kind: 'cours-pro' },
+  'cours-tiktok': { id: 'cours-tiktok', name: 'Cours — TikTok : audience, live et revenus (8 vidéos FR/EN de 30+ min)', nameEn: 'Course — TikTok: Audience, Lives & Income (8 videos FR/EN, 30+ min each)', priceCents: 39999, kind: 'cours-pro' },
+  'cours-comptabilite': { id: 'cours-comptabilite', name: 'Cours — Comptabilité d’entreprise sans chaos (8 vidéos FR/EN de 30+ min)', nameEn: 'Course — Business Bookkeeping Without the Chaos (8 videos FR/EN, 30+ min each)', priceCents: 44999, kind: 'cours-pro' },
+  'cours-paie': { id: 'cours-paie', name: 'Cours — Paie au Québec sans erreurs (8 vidéos FR/EN de 30+ min)', nameEn: 'Course — Québec Payroll Without the Errors (8 videos FR/EN, 30+ min each)', priceCents: 44999, kind: 'cours-pro' },
+  'bundle-cours-pro': { id: 'bundle-cours-pro', name: 'Bundle cours PRO — Les 7 cours (vidéos FR/EN)', nameEn: 'PRO Course Bundle — All 7 Courses (videos FR/EN)', priceCents: 179999, kind: 'pack-cours' },
   // --- USA premium (English, prices in USD, one currency per order) ---
   'usa-guide-w2': { id: 'usa-guide-w2', name: 'USA Guide — Maximize Your U.S. Refund: W-2 Edition (PDF)', nameEn: 'USA Guide — Maximize Your U.S. Refund: W-2 Edition (PDF)', priceCents: 4999, kind: 'guide-usa', currency: 'USD' },
   'usa-guide-1099': { id: 'usa-guide-1099', name: 'USA Guide — 1099 & Self-Employed Taxes (PDF)', nameEn: 'USA Guide — 1099 & Self-Employed Taxes (PDF)', priceCents: 6999, kind: 'guide-usa', currency: 'USD' },
@@ -211,14 +221,16 @@ const PRODUCTS = {
   'lettres-usa-proprio': { id: 'lettres-usa-proprio', name: 'USA Letter Templates — Landlord / Tenant (6 letters)', nameEn: 'USA Letter Templates — Landlord / Tenant (6 letters)', priceCents: 3499, kind: 'lettres-usa', currency: 'USD' },
   'lettres-usa-etat': { id: 'lettres-usa-etat', name: 'USA Letter Templates — State Tax Agency (6 letters)', nameEn: 'USA Letter Templates — State Tax Agency (6 letters)', priceCents: 3499, kind: 'lettres-usa', currency: 'USD' },
   'pack-lettres-usa': { id: 'pack-lettres-usa', name: 'USA Letter Pack — All 4 Template Sets (24 letters)', nameEn: 'USA Letter Pack — All 4 Template Sets (24 letters)', priceCents: 8999, kind: 'pack-usa', currency: 'USD' },
-  'formation-usa': { id: 'formation-usa', name: 'USA Tax Training (4 narrated video modules EN + written modules)', nameEn: 'USA Tax Training (4 narrated video modules EN + written modules)', priceCents: 17999, kind: 'formation-usa', currency: 'USD' },
+  'formation-usa': { id: 'formation-usa', name: 'USA Tax Training (4 narrated video modules EN, 30+ min each + written modules)', nameEn: 'USA Tax Training (4 narrated video modules EN, 30+ min each + written modules)', priceCents: 29999, kind: 'formation-usa', currency: 'USD' },
   'abo-usa-essentiel': { id: 'abo-usa-essentiel', name: 'USA Essential Subscription (USA calculator + 6 guides + USA letters) — 1 month', nameEn: 'USA Essential Subscription (USA calculator + 6 guides + USA letters) — 1 month', priceCents: 2999, kind: 'abonnement', tier: 'usa-essentiel', recurring: 'mois', currency: 'USD' },
   'abo-usa-pro': { id: 'abo-usa-pro', name: 'USA PRO Subscription (USA calculator + guides + letters + USA Excel) — 1 month', nameEn: 'USA PRO Subscription (USA calculator + guides + letters + USA Excel) — 1 month', priceCents: 5999, kind: 'abonnement', tier: 'usa-pro', recurring: 'mois', currency: 'USD' },
-  'abo-usa-premium': { id: 'abo-usa-premium', name: 'USA Premium Subscription (everything USA + USA training + USA eBooks) — 1 month', nameEn: 'USA Premium Subscription (everything USA + USA training + USA eBooks) — 1 month', priceCents: 9999, kind: 'abonnement', tier: 'usa-premium', recurring: 'mois', currency: 'USD' },
-  'bundle-usa-pro': { id: 'bundle-usa-pro', name: 'USA All-in-One PRO (USA calculator 1 year + 6 guides + 4 USA Excel + USA letters + USA training + USA eBooks)', nameEn: 'USA All-in-One PRO (USA calculator 1 year + 6 guides + 4 USA Excel + USA letters + USA training + USA eBooks)', priceCents: 39999, kind: 'bundle-usa', currency: 'USD' },
-  'ebook-usa-tax-business': { id: 'ebook-usa-tax-business', name: 'USA eBook — Tax & Business Playbook (EPUB + PDF)', nameEn: 'USA eBook — Tax & Business Playbook (EPUB + PDF)', priceCents: 5999, kind: 'ebook-usa', currency: 'USD' },
-  'ebook-usa-make-money': { id: 'ebook-usa-make-money', name: 'USA eBook — Make Money Online: Digital Business (EPUB + PDF)', nameEn: 'USA eBook — Make Money Online: Digital Business (EPUB + PDF)', priceCents: 4999, kind: 'ebook-usa', currency: 'USD' },
-  'bundle-ebooks-usa': { id: 'bundle-ebooks-usa', name: 'USA eBook Bundle — Both eBooks (EPUB + PDF)', nameEn: 'USA eBook Bundle — Both eBooks (EPUB + PDF)', priceCents: 8999, kind: 'pack-ebooks-usa', currency: 'USD' },
+  'abo-usa-premium': { id: 'abo-usa-premium', name: 'USA Premium Subscription (everything USA + USA training + USA eBooks) — 1 month', nameEn: 'USA Premium Subscription (everything USA + USA training + USA eBooks) — 1 month', priceCents: 11999, kind: 'abonnement', tier: 'usa-premium', recurring: 'mois', currency: 'USD' },
+  'bundle-usa-pro': { id: 'bundle-usa-pro', name: 'USA All-in-One PRO (USA calculator 1 year + 6 guides + 4 USA Excel + USA letters + USA training + USA eBooks)', nameEn: 'USA All-in-One PRO (USA calculator 1 year + 6 guides + 4 USA Excel + USA letters + USA training + USA eBooks)', priceCents: 54999, kind: 'bundle-usa', currency: 'USD' },
+  'ebook-usa-tax-business': { id: 'ebook-usa-tax-business', name: 'USA eBook — Tax & Business Playbook (EPUB + PDF)', nameEn: 'USA eBook — Tax & Business Playbook (EPUB + PDF)', priceCents: 8999, kind: 'ebook-usa', currency: 'USD' },
+  'ebook-usa-make-money': { id: 'ebook-usa-make-money', name: 'USA eBook — Make Money Online: Digital Business (EPUB + PDF)', nameEn: 'USA eBook — Make Money Online: Digital Business (EPUB + PDF)', priceCents: 7999, kind: 'ebook-usa', currency: 'USD' },
+  'ebook-usa-marketing': { id: 'ebook-usa-marketing', name: 'USA eBook — Marketing That Sells: U.S. Playbook (EPUB + PDF)', nameEn: 'USA eBook — Marketing That Sells: U.S. Playbook (EPUB + PDF)', priceCents: 7999, kind: 'ebook-usa', currency: 'USD' },
+  'ebook-usa-immobilier': { id: 'ebook-usa-immobilier', name: 'USA eBook — Real Estate Investing in the U.S. (EPUB + PDF)', nameEn: 'USA eBook — Real Estate Investing in the U.S. (EPUB + PDF)', priceCents: 8999, kind: 'ebook-usa', currency: 'USD' },
+  'bundle-ebooks-usa': { id: 'bundle-ebooks-usa', name: 'USA eBook Bundle — All 4 eBooks (EPUB + PDF)', nameEn: 'USA eBook Bundle — All 4 eBooks (EPUB + PDF)', priceCents: 21999, kind: 'pack-ebooks-usa', currency: 'USD' },
 };
 const productCurrency = (prod) => (prod && prod.currency) || 'CAD';
 const EXCEL_IDS = ['excel-autonome', 'excel-locatif', 'excel-budget', 'excel-acomptes'];
@@ -226,8 +238,8 @@ const LETTRES_IDS = ['lettres-arc', 'lettres-rq', 'lettres-employeur', 'lettres-
 const USA_GUIDE_IDS = ['usa-guide-w2', 'usa-guide-1099', 'usa-guide-deductions', 'usa-guide-llc', 'usa-guide-irs-audit', 'usa-guide-audit-protection'];
 const EXCEL_USA_IDS = ['excel-usa-autonome', 'excel-usa-locatif', 'excel-usa-budget', 'excel-usa-estimates'];
 const LETTRES_USA_IDS = ['lettres-usa-irs', 'lettres-usa-employeur', 'lettres-usa-proprio', 'lettres-usa-etat'];
-const EBOOK_CAD_IDS = ['ebook-pro-entreprise', 'ebook-pro-marketing', 'ebook-pro-immobilier', 'ebook-pro-investir'];
-const EBOOK_USA_IDS = ['ebook-usa-tax-business', 'ebook-usa-make-money'];
+const EBOOK_CAD_IDS = ['ebook-pro-entreprise', 'ebook-pro-marketing', 'ebook-pro-immobilier', 'ebook-pro-investir', 'ebook-pro-vente-en-ligne', 'ebook-pro-tiktok', 'ebook-pro-comptabilite', 'ebook-pro-paie'];
+const EBOOK_USA_IDS = ['ebook-usa-tax-business', 'ebook-usa-make-money', 'ebook-usa-marketing', 'ebook-usa-immobilier'];
 const EBOOK_IDS = [...EBOOK_CAD_IDS, ...EBOOK_USA_IDS];
 // New online courses: 4 narrated video modules FR/EN ONLY (eBooks separate), player 365 d.
 const COURS_PRO = {
@@ -236,23 +248,67 @@ const COURS_PRO = {
     modules: [
       { fr: 'Offre et page de vente', en: 'Offer and sales page' },
       { fr: 'Contenu et vidéo courte', en: 'Content and short video' },
-      { fr: 'Courriel et publicité', en: 'Email and advertising' },
-      { fr: 'Prix, paiement et livraison', en: 'Pricing, payment and delivery' }] },
+      { fr: 'Courriel, publicité et prix', en: 'Email, advertising and pricing' },
+      { fr: 'Paiement, mesure et plan 30 jours', en: 'Payment, measuring and 30-day plan' }] },
   'cours-immobilier': { slug: 'immobilier', ebook: 'ebook-pro-immobilier',
     titleFr: 'Immobilier pro : locatif & flip', titleEn: 'Real Estate Pro: Rentals & Flips',
     modules: [
       { fr: 'Stratégie et analyse d’immeuble', en: 'Strategy and property analysis' },
       { fr: 'Financement et achat', en: 'Financing and buying' },
-      { fr: 'Locataires et gestion', en: 'Tenants and management' },
-      { fr: 'Fiscalité locative et flip', en: 'Rental taxes and flipping' }] },
+      { fr: 'Locataires, gestion et fiscalité locative', en: 'Tenants, management and rental taxes' },
+      { fr: 'Flip, risques et plan 90 jours', en: 'Flip, risks and 90-day plan' }] },
   'cours-investir': { slug: 'investir', ebook: 'ebook-pro-investir',
     titleFr: 'Investir & argent : REER/CELI/bourse',
     titleEn: 'Investing & Money: RRSP/TFSA/Stocks',
     modules: [
       { fr: 'Fondations et CELI', en: 'Foundations and the TFSA' },
       { fr: 'REER et ordre de priorité', en: 'RRSP and priority order' },
-      { fr: 'Bourse et intérêts composés', en: 'Stocks and compound interest' },
-      { fr: 'Frais, impôts et psychologie', en: 'Fees, taxes and psychology' }] },
+      { fr: 'Bourse, intérêts composés et frais', en: 'Stocks, compound interest and fees' },
+      { fr: 'Psychologie, retraite et plan d’action', en: 'Psychology, retirement and action plan' }] },
+  'cours-vente-en-ligne': { slug: 'vente-en-ligne', ebook: 'ebook-pro-vente-en-ligne',
+    titleFr: 'Boutique en ligne : e-commerce rentable', titleEn: 'Online Store: Profitable E-Commerce',
+    modules: [
+      { fr: "Choisir un produit qui se vend + Plateforme et boutique qui inspire confiance", en: "Pick a product that sells + A platform and store that build trust" },
+      { fr: "Fiches produits qui convertissent + Prix, marges et offres", en: "Product pages that convert + Pricing, margins and offers" },
+      { fr: "Paiement, fraude et confiance + Livraison, retours et service client", en: "Payment, fraud and trust + Shipping, returns and customer service" },
+      { fr: "Taxes, douanes et obligations + Trafic : amener des acheteurs, pas des curieux", en: "Taxes, customs and obligations + Traffic: buyers, not the curious" },
+      { fr: "Chiffres de boutique : les cinq qui comptent + Grandir sans casser la boutique", en: "Store numbers: the five that matter + Growing without breaking the store" },
+      { fr: "Vendre sur les marketplaces sans y laisser sa marge + Dropshipping et impression à la demande : les vraies règles", en: "Selling on marketplaces without losing your margin + Dropshipping and print-on-demand: the real rules" },
+      { fr: "Abonnements, fidélité et deuxième achat + Vendre aux États-Unis depuis le Canada", en: "Subscriptions, loyalty and the second purchase + Selling to the United States from Canada" },
+      { fr: "Automatisation et outils d’IA au service de la boutique + Plan de 90 jours pour une boutique rentable", en: "Automation and AI tools serving the store + A 90-day plan for a profitable store" } ] },
+  'cours-tiktok': { slug: 'tiktok', ebook: 'ebook-pro-tiktok',
+    titleFr: 'TikTok : audience, live et revenus', titleEn: 'TikTok: Audience, Lives & Income',
+    modules: [
+      { fr: "Choisir un positionnement clair + Profil qui convertit les visiteurs", en: "Choose a clear positioning + A profile that converts visitors" },
+      { fr: "L’accroche des trois premières secondes + Scripts courts qui enseignent et vendent", en: "The first-three-seconds hook + Short scripts that teach and sell" },
+      { fr: "Filmer simplement, publier régulièrement + Commentaires, communauté et confiance", en: "Film simply, publish consistently + Comments, community and trust" },
+      { fr: "Lives qui vendent sans forcer + Monétiser : produits, affiliation, services", en: "Lives that sell without forcing + Monetize: products, affiliation, services" },
+      { fr: "Statistiques : lire ce qui compte + Règles, impôts et durabilité", en: "Statistics: read what matters + Rules, taxes and durability" },
+      { fr: "L’algorithme sans mythes + Storytelling et séries qui fidélisent", en: "The algorithm without myths + Storytelling and series that build loyalty" },
+      { fr: "Contenu pilier et recyclage intelligent + Collaborations, UGC et preuve sociale", en: "Pillar content and smart recycling + Collaborations, UGC and social proof" },
+      { fr: "Publicité TikTok sans brûler son budget + Plan de 90 jours pour un compte qui rapporte", en: "TikTok advertising without burning budget + A 90-day plan for an account that earns" } ] },
+  'cours-comptabilite': { slug: 'comptabilite', ebook: 'ebook-pro-comptabilite',
+    titleFr: 'Comptabilité d’entreprise sans chaos', titleEn: 'Business Bookkeeping Without the Chaos',
+    modules: [
+      { fr: "Le plan comptable : la carte de vos livres + Écritures et pièces justificatives", en: "The chart of accounts: the map of your books + Entries and supporting documents" },
+      { fr: "Rapprochement bancaire mensuel + Comptes clients : facturer et encaisser", en: "Monthly bank reconciliation + Accounts receivable: invoice and collect" },
+      { fr: "Comptes fournisseurs et dépenses + Inventaire et coût des marchandises", en: "Accounts payable and expenses + Inventory and cost of goods sold" },
+      { fr: "Immobilisations et amortissement + TPS/TVQ dans les livres", en: "Capital assets and depreciation + GST/QST in the books" },
+      { fr: "États financiers : lire votre entreprise + Clôture, contrôles et logiciel", en: "Financial statements: reading your business + Closing, controls and software" },
+      { fr: "Écritures de paie et charges sociales + Budget et prévisions de trésorerie", en: "Payroll entries and employer charges + Budget and cash-flow forecasting" },
+      { fr: "Ratios et indicateurs de santé + Préparer une vérification sans panique", en: "Ratios and health indicators + Preparing for an audit without panic" },
+      { fr: "Livres d’une société : T2, CO-17 et dividendes + Clôture d’année et calendrier comptable", en: "Corporation books: T2, CO-17 and dividends + Year-end closing and the accounting calendar" } ] },
+  'cours-paie': { slug: 'paie', ebook: 'ebook-pro-paie',
+    titleFr: 'Paie au Québec sans erreurs', titleEn: 'Québec Payroll Without the Errors',
+    modules: [
+      { fr: "Embaucher et ouvrir un dossier de paie + Salaire, heures et périodes de paie", en: "Hiring and opening a payroll file + Salary, hours and pay periods" },
+      { fr: "Retenues fédérales : impôt, RPC/RRQ, AE + Retenues Québec : impôt, RQAP, FSS et autres", en: "Federal deductions: tax, CPP/QPP, EI + Québec deductions: tax, QPIP, HSF and more" },
+      { fr: "Remises DAS : dates et discipline + Vacances, jours fériés et congés", en: "Source-deduction remittances: dates and discipline + Vacation, statutory holidays and leave" },
+      { fr: "Feuillets T4 et RL-1 de fin d’année + Fin d’emploi : paie finale et relevé", en: "Year-end T4 and RL-1 slips + Termination: final pay and record of employment" },
+      { fr: "Logiciel de paie et contrôles + Calendrier annuel de l’employeur", en: "Payroll software and controls + The employer's annual calendar" },
+      { fr: "Avantages sociaux et épargne collective + Embaucher hors Québec et télétravail", en: "Benefits and group savings + Hiring outside Québec and remote work" },
+      { fr: "Équité salariale et affichage des salaires + Inspections, plaintes et normes du travail", en: "Pay equity and salary transparency + Inspections, complaints and labour standards" },
+      { fr: "Paie des dirigeants et actionnaires + Audit interne de paie : le contrôle annuel", en: "Executive and shareholder pay + Internal payroll audit: the annual control" } ] },
 };
 const COURS_PRO_IDS = Object.keys(COURS_PRO);
 const TIER_RANK = { essentiel: 1, pro: 2, premium: 3, 'usa-essentiel': 1, 'usa-pro': 2, 'usa-premium': 3 };
@@ -373,8 +429,14 @@ Object.assign(ITEM_FILES, {
   'ebook-pro-marketing': ebookItemFiles('ebook-pro-marketing', ['fr', 'en']),
   'ebook-pro-immobilier': ebookItemFiles('ebook-pro-immobilier', ['fr', 'en']),
   'ebook-pro-investir': ebookItemFiles('ebook-pro-investir', ['fr', 'en']),
+  'ebook-pro-vente-en-ligne': ebookItemFiles('ebook-pro-vente-en-ligne', ['fr', 'en']),
+  'ebook-pro-tiktok': ebookItemFiles('ebook-pro-tiktok', ['fr', 'en']),
+  'ebook-pro-comptabilite': ebookItemFiles('ebook-pro-comptabilite', ['fr', 'en']),
+  'ebook-pro-paie': ebookItemFiles('ebook-pro-paie', ['fr', 'en']),
   'ebook-usa-tax-business': ebookItemFiles('ebook-usa-tax-business', ['en']),
   'ebook-usa-make-money': ebookItemFiles('ebook-usa-make-money', ['en']),
+  'ebook-usa-marketing': ebookItemFiles('ebook-usa-marketing', ['en']),
+  'ebook-usa-immobilier': ebookItemFiles('ebook-usa-immobilier', ['en']),
 });
 /** All downloadable files of an item: [{id,label,canonical}] (1 for legacy). */
 function filesForItem(itemId) {
@@ -760,8 +822,87 @@ function readVideosSync(buffer, offset, length, position) {
   }
   return done;
 }
-/** Read [position, position+length) of the concatenated archive (async). */
+/** Read [position, position+length) of the concatenated archive (async).
+ * Remote modes, in priority order:
+ *  1. VIDEOS_ARCHIVE_URLS: comma-separated chunk URLs (each <= 20 MB),
+ *     in archive order; a read is stitched across chunk boundaries with
+ *     one Range fetch per touched chunk. Chunk sizes are discovered once
+ *     (HEAD Content-Length, falling back to a 1-byte Range probe reading
+ *     Content-Range) and cached for the process lifetime.
+ *  2. VIDEOS_ARCHIVE_URL: one whole-archive URL (Range fetch).
+ *  3. Local videos.enc / videos.enc.partN files. */
+const VIDEOS_ARCHIVE_URL = (process.env.VIDEOS_ARCHIVE_URL || '').trim();
+const VIDEOS_ARCHIVE_URLS = (process.env.VIDEOS_ARCHIVE_URLS || '')
+  .split(',').map((u) => u.trim()).filter(Boolean);
+let videosChunkLayoutPromise = null;
+function videosChunkLayout() {
+  if (!videosChunkLayoutPromise) {
+    videosChunkLayoutPromise = (async () => {
+      const chunks = [];
+      let start = 0;
+      for (const url of VIDEOS_ARCHIVE_URLS) {
+        let size = 0;
+        try {
+          const head = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(30000) });
+          size = Number(head.headers.get('content-length')) || 0;
+          if (head.body) await head.body.cancel().catch(() => {});
+        } catch { size = 0; }
+        if (!Number.isSafeInteger(size) || size <= 0) {
+          const probe = await fetch(url, {
+            headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(30000),
+          });
+          const cr = probe.headers.get('content-range') || '';
+          const m = /\/(\d+)\s*$/.exec(cr);
+          if (probe.status === 206 && m) size = Number(m[1]);
+          else if (probe.status === 200) size = Number(probe.headers.get('content-length')) || 0;
+          if (probe.body) await probe.body.cancel().catch(() => {});
+        }
+        if (!Number.isSafeInteger(size) || size <= 0) throw new Error('taille de chunk vidéo inconnue');
+        chunks.push({ url, size, start });
+        start += size;
+      }
+      return { chunks, total: start };
+    })().catch((err) => { videosChunkLayoutPromise = null; throw err; });
+  }
+  return videosChunkLayoutPromise;
+}
+async function fetchArchiveRange(url, position, length) {
+  const res = await fetch(url, {
+    headers: { Range: 'bytes=' + position + '-' + (position + length - 1) },
+    signal: AbortSignal.timeout(60000),
+  });
+  if (res.status !== 206 && res.status !== 200) return null;
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length === length) return buf;
+  // Host ignored Range and sent the whole file/chunk: slice locally.
+  if (buf.length > position + length) return buf.subarray(position, position + length);
+  if (res.status === 206 && buf.length > length) return buf.subarray(0, length);
+  return null;
+}
 async function readVideos(buffer, offset, length, position) {
+  if (VIDEOS_ARCHIVE_URLS.length) {
+    let layout;
+    try { layout = await videosChunkLayout(); } catch { return 0; }
+    if (position < 0 || position + length > layout.total) return 0;
+    let done = 0;
+    while (done < length) {
+      const pos = position + done;
+      const chunk = layout.chunks.find((c) => pos >= c.start && pos < c.start + c.size);
+      if (!chunk) return 0;
+      const want = Math.min(length - done, chunk.start + chunk.size - pos);
+      const src = await fetchArchiveRange(chunk.url, pos - chunk.start, want);
+      if (!src || src.length !== want) return 0;
+      src.copy(buffer, offset + done);
+      done += want;
+    }
+    return length;
+  }
+  if (VIDEOS_ARCHIVE_URL) {
+    const src = await fetchArchiveRange(VIDEOS_ARCHIVE_URL, position, length);
+    if (!src) return 0;
+    src.copy(buffer, offset);
+    return length;
+  }
   const layout = videosLayout();
   if (!layout || position < 0 || position + length > layout.total) return 0;
   let done = 0;
@@ -785,6 +926,16 @@ function loadVideos() {
   if (videosCache !== undefined) return videosCache;
   try {
     if (!masterSecret()) throw new Error('secret absent');
+    if (VIDEOS_ARCHIVE_URLS.length || VIDEOS_ARCHIVE_URL) {
+      const header = JSON.parse(fs.readFileSync(path.join(__dirname, 'videos-header.json'), 'utf8'));
+      if (header.version !== 1 || !header.files || typeof header.files !== 'object' ||
+          !Number.isSafeInteger(header.chunkSize) || header.chunkSize <= 0 ||
+          !Number.isSafeInteger(header.tagBytes) || header.tagBytes <= 0) {
+        throw new Error('en-tête vidéo invalide');
+      }
+      videosCache = header;
+      return videosCache;
+    }
     const layout = videosLayout();
     if (!layout) throw new Error('archive vidéo absente');
     const head = Buffer.alloc(9);
@@ -816,7 +967,7 @@ function loadVideos() {
   return videosCache;
 }
 function videoEntryByName(name) {
-  if (!/^(module-[1-6]-(fr|en)|usa-module-[1-4]-en|(marketing|immobilier|investir)-module-[1-4]-(fr|en))\.mp4$/.test(String(name || ''))) return null;
+  if (!/^(module-[1-6]-(fr|en)|usa-module-[1-4]-en|(marketing|immobilier|investir|vente-en-ligne|tiktok|comptabilite|paie)-module-[1-8]-(fr|en))\.mp4$/.test(String(name || ''))) return null;
   const header = loadVideos();
   if (!header) return null;
   const entry = header.files[name];
@@ -1040,7 +1191,7 @@ const VIDEO_DIR = process.env.VIDEO_DIR || path.join(__dirname, 'videos-private'
 function videoFileByName(name) {
   // Plain-file fallback only (videos.enc.part1..5 is the primary source).
   // Whitelist only — never user-controlled paths.
-  if (!/^(module-[1-6]-(fr|en)|usa-module-[1-4]-en|(marketing|immobilier|investir)-module-[1-4]-(fr|en))\.mp4$/.test(String(name || ''))) return null;
+  if (!/^(module-[1-6]-(fr|en)|usa-module-[1-4]-en|(marketing|immobilier|investir|vente-en-ligne|tiktok|comptabilite|paie)-module-[1-8]-(fr|en))\.mp4$/.test(String(name || ''))) return null;
   const p = path.join(VIDEO_DIR, name);
   try { return fs.statSync(p).isFile() ? p : null; } catch { return null; }
 }
@@ -1227,9 +1378,9 @@ function buildClientLinks(payload) {
     const tok = signToken({ t: 'access', ...base, s: scope, exp: Date.now() + 365 * DAY });
     for (const id of ent.coursProScopes) {
       links.push({
-        label: '🎓 Ouvrir le cours : ' + COURS_PRO[id].titleFr + ' (4 vidéos FR/EN)',
+        label: '🎓 Ouvrir le cours : ' + COURS_PRO[id].titleFr + ' (' + COURS_PRO[id].modules.length + ' vidéos FR/EN)',
         url: PUBLIC_BASE_URL + '/cours-' + COURS_PRO[id].slug + '?token=' + encodeURIComponent(tok),
-        note: 'Accès valide 365 jours : 4 modules vidéo narrés (diapositives commentées, FR et EN, sous-titres). Cours vidéo seulement — les eBooks PRO sont des produits séparés. Information générale seulement, aucune garantie.',
+        note: 'Accès valide 365 jours : modules vidéo narrés de plus de 30 minutes chacun (diapositives commentées, FR et EN, sous-titres; tous les cours, formation incluse). Cours vidéo seulement — les eBooks PRO sont des produits séparés. Information générale seulement, aucune garantie.',
       });
     }
   }
@@ -1353,13 +1504,13 @@ function handleMember(req, res, url) {
     }
   }
   for (const id of COURS_PRO_IDS) {
-    if (payload.s.includes(id)) rows.push('<li><a class="btn" href="/cours-' + COURS_PRO[id].slug + '?token=' + t + '">🎓 Cours — ' + escapeHtml(COURS_PRO[id].titleFr) + ' (4 vidéos FR/EN)</a></li>');
+    if (payload.s.includes(id)) rows.push('<li><a class="btn" href="/cours-' + COURS_PRO[id].slug + '?token=' + t + '">🎓 Cours — ' + escapeHtml(COURS_PRO[id].titleFr) + ' (' + COURS_PRO[id].modules.length + ' vidéos FR/EN)</a></li>');
   }
   if (payload.s.includes('cours')) rows.push('<li><a class="btn" href="/cours?token=' + t + '">🎓 Formation impôts complète</a></li>');
   if (payload.s.includes('cours-usa')) rows.push('<li><a class="btn" href="/cours-usa?token=' + t + '">🎓 USA Tax Training (4 video modules EN)</a></li>');
   const exp = new Date(payload.exp).toLocaleDateString('fr-CA', { timeZone: 'America/Toronto', dateStyle: 'long' });
   const daysLeft = Math.max(0, Math.ceil((payload.exp - Date.now()) / DAY));
-  const planName = { essentiel: 'Essentiel — calculateur + lettres', pro: 'PRO — calculateurs + lettres + Excel', premium: 'Premium — tout + formation + cours PRO + eBooks PRO', 'usa-essentiel': 'USA Essential — USA calculator + 6 guides + USA letters', 'usa-pro': 'USA PRO — USA calculator + guides + letters + USA Excel', 'usa-premium': 'USA Premium — everything USA + USA training + USA eBooks' }[payload.tier];
+  const planName = { essentiel: 'Essentiel — calculateur + lettres', pro: 'PRO — calculateurs + lettres + Excel', premium: 'Premium — tout + formation + 7 cours PRO + 8 eBooks PRO', 'usa-essentiel': 'USA Essential — USA calculator + 6 guides + USA letters', 'usa-pro': 'USA PRO — USA calculator + guides + letters + USA Excel', 'usa-premium': 'USA Premium — everything USA + USA training + 4 USA eBooks' }[payload.tier];
   return sendSimplePage(res, simplePage('Dashboard membre',
     '<h1>⭐ Dashboard membre TEMPRO</h1>' +
     '<p>Bonjour ' + escapeHtml(payload.n || '') + ' (' + escapeHtml(payload.e) + ')<br>Commande ' + escapeHtml(payload.r) + '</p>' +
@@ -2359,7 +2510,7 @@ function handleCoursIndex(req, res, url) {
   }
   return sendSimplePage(res, simplePage('Formation impôts complète',
     '<h1>🎓 Formation impôts complète</h1>' +
-    '<p>6 modules : leçons <strong>vidéo narrées</strong> (diapositives commentées en voix off, en français et en anglais) ' +
+    '<p>6 modules de plus de 30 minutes chacun : leçons <strong>vidéo narrées</strong> (diapositives commentées en voix off, en français et en anglais) ' +
     '+ modules écrits détaillés. Commande ' + escapeHtml(payload.r) + '.</p>' +
     '<p class="lang">Langue des vidéos / Video language : ' +
     '<a href="/cours?token=' + t + '&lang=fr">🇫🇷 Français</a>' +
@@ -2422,7 +2573,7 @@ function handleCoursUsaIndex(req, res, url) {
   }
   return sendSimplePage(res, simplePage('USA Tax Training',
     '<h1>🎓 USA Tax Training</h1>' +
-    '<p>4 modules: <strong>narrated video lessons</strong> (commented slides with English voice-over) ' +
+    '<p>4 modules of over 30 minutes each: <strong>narrated video lessons</strong> (commented slides with English voice-over) ' +
     '+ detailed written modules. Order ' + escapeHtml(payload.r) + '.</p>' +
     blocks.join('') +
     '<p class="muted">General information only, not tax advice. No guarantee of a refund or of no IRS audit/notice. Verify at irs.gov.</p>'));
@@ -2458,7 +2609,7 @@ function handleCoursProIndex(req, res, url, courseId) {
   const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'fr';
   const t = encodeURIComponent(token);
   const blocks = [];
-  for (let n = 1; n <= 4; n++) {
+  for (let n = 1; n <= course.modules.length; n++) {
     const name = course.slug + '-module-' + n + '-' + lang + '.mp4';
     const hasVideo = !!videoEntryByName(name) || !!videoFileByName(name);
     blocks.push('<h2>Module ' + n + ' — ' + escapeHtml(course.modules[n - 1][lang]) + '</h2>' +
@@ -2470,7 +2621,7 @@ function handleCoursProIndex(req, res, url, courseId) {
   const title = lang === 'en' ? course.titleEn : course.titleFr;
   return sendSimplePage(res, simplePage(title,
     '<h1>🎓 ' + escapeHtml(title) + '</h1>' +
-    '<p>4 modules : leçons <strong>vidéo narrées</strong> (diapositives commentées en voix off, sous-titres, en français et en anglais — pas de présentateur humain) ' +
+    '<p>' + course.modules.length + ' modules : leçons <strong>vidéo narrées</strong> (diapositives commentées en voix off, sous-titres, en français et en anglais — pas de présentateur humain) ' +
     '. Cours vidéo seulement (les eBooks PRO sont vendus séparément). Commande ' + escapeHtml(payload.r) + '.</p>' +
     '<p class="lang">Langue des vidéos / Video language : ' +
     '<a href="/cours-' + course.slug + '?token=' + t + '&lang=fr">🇫🇷 Français</a>' +
@@ -2539,18 +2690,28 @@ function streamVideo(req, res, entry, file) {
 
 // --- Chat robot (stateless, TEMPRO context ONLY) -------------------
 const CHAT_KEYWORDS = [
-  ['bundle-cours-pro', ['bundle cours', 'cours bundle', '3 cours', 'les trois cours', 'course bundle', 'all 3 courses']],
-  ['bundle-ebooks-pro', ['bundle ebook', 'bundle ebooks', 'ebooks pro bundle', '4 ebooks', 'les 4 ebooks', 'all 4 ebooks']],
-  ['bundle-ebooks-usa', ['usa ebook bundle', 'bundle ebooks usa', 'both usa ebooks', '2 usa ebooks']],
+  ['bundle-cours-pro', ['bundle cours', 'cours bundle', '7 cours', 'les sept cours', 'course bundle', 'all 7 courses']],
+  ['bundle-ebooks-pro', ['bundle ebook', 'bundle ebooks', 'ebooks pro bundle', '8 ebooks', 'les 8 ebooks', 'all 8 ebooks']],
+  ['bundle-ebooks-usa', ['usa ebook bundle', 'bundle ebooks usa', 'all 4 usa ebooks', '4 usa ebooks']],
   ['cours-marketing', ['cours marketing', 'cours vendre en ligne', 'marketing course', 'cours digital']],
   ['cours-immobilier', ['cours immobilier', 'real estate course', 'cours locatif', 'cours flip']],
   ['cours-investir', ['cours investir', 'cours investissement', 'investing course', 'cours reer', 'cours celi', 'cours bourse']],
-  ['ebook-pro-entreprise', ['ebook entreprise', 'ebook comptabilite', 'business ebook', 'ebook business']],
+  ['cours-vente-en-ligne', ['cours boutique', 'cours e-commerce', 'cours ecommerce', 'e-commerce course', 'online store course', 'cours vente en ligne']],
+  ['cours-tiktok', ['cours tiktok', 'tiktok course', 'formation tiktok']],
+  ['cours-comptabilite', ['cours comptabilite', 'bookkeeping course', 'cours livres', 'formation comptabilite']],
+  ['cours-paie', ['cours paie', 'payroll course', 'formation paie', 'cours retenues']],
+  ['ebook-usa-marketing', ['usa marketing ebook', 'marketing that sells', 'ebook usa marketing']],
+  ['ebook-usa-immobilier', ['usa real estate ebook', 'ebook usa immobilier', 'real estate investing ebook']],
+  ['ebook-usa-tax-business', ['usa tax ebook', 'tax & business playbook', 'ebook usa tax', 'usa business ebook']],
+  ['ebook-usa-make-money', ['make money online ebook', 'usa make money', 'ebook make money', 'digital business ebook']],
+  ['ebook-pro-entreprise', ['ebook entreprise', 'business ebook', 'ebook business']],
   ['ebook-pro-marketing', ['ebook marketing', 'ebook vendre en ligne', 'marketing ebook']],
   ['ebook-pro-immobilier', ['ebook immobilier', 'real estate ebook', 'ebook locatif', 'ebook flip']],
   ['ebook-pro-investir', ['ebook investir', 'ebook investissement', 'investing ebook', 'ebook reer', 'ebook celi', 'ebook bourse']],
-  ['ebook-usa-tax-business', ['usa tax ebook', 'tax & business playbook', 'ebook usa tax', 'usa business ebook']],
-  ['ebook-usa-make-money', ['make money online ebook', 'usa make money', 'ebook make money', 'digital business ebook']],
+  ['ebook-pro-vente-en-ligne', ['ebook boutique', 'ebook e-commerce', 'ebook ecommerce', 'online store ebook', 'e-commerce ebook']],
+  ['ebook-pro-tiktok', ['ebook tiktok', 'tiktok ebook', 'livre tiktok']],
+  ['ebook-pro-comptabilite', ['ebook comptabilite', 'bookkeeping ebook', 'livre comptabilite']],
+  ['ebook-pro-paie', ['ebook paie', 'payroll ebook', 'livre paie']],
   ['bundle-usa-pro', ['usa all-in-one', 'usa tout-en-un', 'bundle usa pro']],
   ['usa-bundle-guides', ['usa bundle', 'bundle usa', '6 usa guides', '6 guides usa', 'usa premium bundle']],
   ['pack-excel-usa', ['usa excel pack', 'pack excel usa', '4 usa templates']],
@@ -2623,11 +2784,11 @@ function chatReply(rawMessage, lang) {
   const contactLine = en ? 'For anything else, write to ' + OWNER_EMAIL + '.'
     : 'Pour toute autre question, écrivez à ' + OWNER_EMAIL + '.';
   const aboLine = en
-    ? 'Subscriptions are manual: one Interac payment per month (Essential $29.99, PRO $59.99, Premium $99.99, taxes included), 30-day member access each time, no automatic renewal and no card charge. Premium includes the PRO eBooks and the 3 online courses (marketing, real estate, investing); USA Premium includes the USA eBooks.'
-    : 'Les abonnements sont manuels : un virement Interac par mois (Essentiel 29,99 $, PRO 59,99 $, Premium 99,99 $, taxes incluses), accès membre de 30 jours chaque fois, aucun renouvellement automatique ni prélèvement sur une carte. Premium inclut les eBooks PRO et les 3 cours en ligne (marketing, immobilier, investir); USA Premium inclut les eBooks USA.';
+    ? 'Subscriptions are manual: one Interac payment per month (Essential $29.99, PRO $59.99, Premium $129.99, taxes included), 30-day member access each time, no automatic renewal and no card charge. Premium includes the 8 PRO eBooks and the 7 online courses (marketing, real estate, investing, online store, TikTok, bookkeeping, payroll); USA Premium includes the 4 USA eBooks.'
+    : 'Les abonnements sont manuels : un virement Interac par mois (Essentiel 29,99 $, PRO 59,99 $, Premium 129,99 $, taxes incluses), accès membre de 30 jours chaque fois, aucun renouvellement automatique ni prélèvement sur une carte. Premium inclut les 8 eBooks PRO et les 7 cours en ligne (marketing, immobilier, investir, boutique en ligne, TikTok, comptabilité, paie); USA Premium inclut les 4 eBooks USA.';
   const formationLine = en
-    ? 'The Complete Tax Training (' + chatPrice('formation') + ' CAD, taxes included) is 6 modules: narrated video lessons (commented slides, in French and English) plus detailed written modules, 365-day access.'
-    : 'La Formation impôts complète (' + chatPrice('formation') + ' CAD, taxes incluses) comprend 6 modules : leçons vidéo narrées (diapositives commentées, en français et en anglais) + modules écrits détaillés, accès 365 jours.';
+    ? 'The Complete Tax Training (' + chatPrice('formation') + ' CAD, taxes included) is 6 modules of over 30 minutes each: narrated video lessons (commented slides, in French and English) plus detailed written modules, 365-day access.'
+    : 'La Formation impôts complète (' + chatPrice('formation') + ' CAD, taxes incluses) comprend 6 modules de plus de 30 minutes chacun : leçons vidéo narrées (diapositives commentées, en français et en anglais) + modules écrits détaillés, accès 365 jours.';
 
   if (/\b\d{3}[- ]?\d{3}[- ]?\d{3}\b/.test(rawMessage)) {
     return en
@@ -2649,24 +2810,24 @@ function chatReply(rawMessage, lang) {
   if (has('abonnement', 'subscription', 'mensuel', 'monthly', 'renouvel', 'renew')) {
     return aboLine + '\n' + paymentLine;
   }
-  const specificEbookCourse = has('entreprise','marketing','immobilier','investir','investissement','reer','celi','bourse','locatif','flip','bundle','usa','tax & business','make money','vendre en ligne','real estate','investing','impot','formation','tax training');
+  const specificEbookCourse = has('entreprise','marketing','immobilier','investir','investissement','reer','celi','bourse','locatif','flip','bundle','usa','tax & business','make money','vendre en ligne','real estate','investing','impot','formation','tax training','tiktok','boutique','e-commerce','ecommerce','comptabilite','bookkeeping','paie','payroll');
   if (!specificEbookCourse && has('ebook', 'e-book', 'livre numerique', 'livre electronique')) {
     return (en
-      ? 'TEMPRO premium eBooks (read online with no download needed, plus optional EPUB + PDF downloads, by email after payment is confirmed): Canada FR/EN, taxes included — Business ' + chatPrice('ebook-pro-entreprise') + ', Selling Online/Marketing ' + chatPrice('ebook-pro-marketing') + ', Real Estate Pro ' + chatPrice('ebook-pro-immobilier') + ', Investing RRSP/TFSA ' + chatPrice('ebook-pro-investir') + ', all-4 bundle ' + chatPrice('bundle-ebooks-pro') + ' CAD (value $219.96). USA English, USD taxes included — Tax & Business Playbook ' + chatPrice('ebook-usa-tax-business') + ', Make Money Online ' + chatPrice('ebook-usa-make-money') + ', both-eBooks bundle ' + chatPrice('bundle-ebooks-usa') + ' USD (value $109.98). One currency per order. General information only, no guarantee.\n'
-      : 'eBooks premium TEMPRO (lecture en ligne sans télécharger, plus téléchargements optionnels EPUB + PDF, par courriel après confirmation du paiement) : Canada FR/EN, taxes incluses — Entreprise ' + chatPrice('ebook-pro-entreprise') + ', Vendre en ligne/marketing ' + chatPrice('ebook-pro-marketing') + ', Immobilier pro ' + chatPrice('ebook-pro-immobilier') + ', Investir REER/CELI ' + chatPrice('ebook-pro-investir') + ', bundle des 4 ' + chatPrice('bundle-ebooks-pro') + ' CAD (valeur 219,96 $). USA en anglais, USD taxes incluses — Tax & Business Playbook ' + chatPrice('ebook-usa-tax-business') + ', Make Money Online ' + chatPrice('ebook-usa-make-money') + ', bundle des 2 ' + chatPrice('bundle-ebooks-usa') + ' USD (valeur 109,98 $). Une devise par commande. Information générale seulement, aucune garantie.\n') + paymentLine;
+      ? 'TEMPRO premium eBooks (read online with no download needed, plus optional EPUB + PDF downloads, by email after payment is confirmed): Canada FR/EN, taxes included — Business ' + chatPrice('ebook-pro-entreprise') + ', Selling Online/Marketing ' + chatPrice('ebook-pro-marketing') + ', Real Estate Pro ' + chatPrice('ebook-pro-immobilier') + ', Investing RRSP/TFSA ' + chatPrice('ebook-pro-investir') + ', Online Store/E-Commerce ' + chatPrice('ebook-pro-vente-en-ligne') + ', TikTok ' + chatPrice('ebook-pro-tiktok') + ', Bookkeeping ' + chatPrice('ebook-pro-comptabilite') + ', Québec Payroll ' + chatPrice('ebook-pro-paie') + ', all-8 bundle ' + chatPrice('bundle-ebooks-pro') + ' CAD (value $679.92). USA English, USD taxes included — Tax & Business Playbook ' + chatPrice('ebook-usa-tax-business') + ', Make Money Online ' + chatPrice('ebook-usa-make-money') + ', Marketing That Sells ' + chatPrice('ebook-usa-marketing') + ', Real Estate Investing ' + chatPrice('ebook-usa-immobilier') + ', all-4 bundle ' + chatPrice('bundle-ebooks-usa') + ' USD (value $339.96). One currency per order. General information only, no guarantee.\n'
+      : 'eBooks premium TEMPRO (lecture en ligne sans télécharger, plus téléchargements optionnels EPUB + PDF, par courriel après confirmation du paiement) : Canada FR/EN, taxes incluses — Entreprise ' + chatPrice('ebook-pro-entreprise') + ', Vendre en ligne/marketing ' + chatPrice('ebook-pro-marketing') + ', Immobilier pro ' + chatPrice('ebook-pro-immobilier') + ', Investir REER/CELI ' + chatPrice('ebook-pro-investir') + ', Boutique en ligne/e-commerce ' + chatPrice('ebook-pro-vente-en-ligne') + ', TikTok ' + chatPrice('ebook-pro-tiktok') + ', Comptabilité ' + chatPrice('ebook-pro-comptabilite') + ', Paie au Québec ' + chatPrice('ebook-pro-paie') + ', bundle des 8 ' + chatPrice('bundle-ebooks-pro') + ' CAD (valeur 679,92 $). USA en anglais, USD taxes incluses — Tax & Business Playbook ' + chatPrice('ebook-usa-tax-business') + ', Make Money Online ' + chatPrice('ebook-usa-make-money') + ', Marketing That Sells ' + chatPrice('ebook-usa-marketing') + ', Real Estate Investing ' + chatPrice('ebook-usa-immobilier') + ', bundle des 4 ' + chatPrice('bundle-ebooks-usa') + ' USD (valeur 339,96 $). Une devise par commande. Information générale seulement, aucune garantie.\n') + paymentLine;
   }
   if (!specificEbookCourse && has('cours en ligne', 'online course', 'cours video', 'video course', 'cours', 'courses')) {
     return (en
-      ? 'TEMPRO online courses (CAD, taxes included): each course = 4 narrated video modules only (PRO eBooks are separate products) FR/EN with subtitles (commented slides, no human presenter), 365-day player access. Selling Online & Digital Marketing ' + chatPrice('cours-marketing') + ', Real Estate Pro ' + chatPrice('cours-immobilier') + ', Investing RRSP/TFSA/Stocks ' + chatPrice('cours-investir') + ', all-3 bundle ' + chatPrice('bundle-cours-pro') + ' CAD (value $559.97). Also included in Premium subscription and the PRO All-in-One. General information only, no guarantee.\n'
-      : 'Cours en ligne TEMPRO (CAD, taxes incluses) : chaque cours = 4 modules vidéo narrés seulement (les eBooks PRO sont des produits séparés) FR/EN avec sous-titres (diapositives commentées, pas de présentateur humain), accès lecteur 365 jours. Vendre en ligne & marketing digital ' + chatPrice('cours-marketing') + ', Immobilier pro ' + chatPrice('cours-immobilier') + ', Investir REER/CELI/bourse ' + chatPrice('cours-investir') + ', bundle des 3 ' + chatPrice('bundle-cours-pro') + ' CAD (valeur 559,97 $). Aussi inclus dans l’abonnement Premium et le tout-en-un PRO. Information générale seulement, aucune garantie.\n') + paymentLine;
+      ? 'TEMPRO online courses (CAD, taxes included): each course = narrated video modules only, every module over 30 minutes (marketing/real estate/investing: 4 modules; online store/TikTok/bookkeeping/payroll: 8 modules; PRO eBooks are separate products) FR/EN with subtitles (commented slides, no human presenter), 365-day player access. Selling Online & Digital Marketing ' + chatPrice('cours-marketing') + ', Real Estate Pro ' + chatPrice('cours-immobilier') + ', Investing RRSP/TFSA/Stocks ' + chatPrice('cours-investir') + ', Online Store/E-Commerce ' + chatPrice('cours-vente-en-ligne') + ', TikTok ' + chatPrice('cours-tiktok') + ', Bookkeeping ' + chatPrice('cours-comptabilite') + ', Québec Payroll ' + chatPrice('cours-paie') + ', all-7 bundle ' + chatPrice('bundle-cours-pro') + ' CAD (value $2,599.93). Also included in Premium subscription and the PRO All-in-One. General information only, no guarantee.\n'
+      : 'Cours en ligne TEMPRO (CAD, taxes incluses) : chaque cours = modules vidéo narrés seulement, chaque module de plus de 30 minutes (marketing/immobilier/investir : 4 modules; boutique en ligne/TikTok/comptabilité/paie : 8 modules; les eBooks PRO sont des produits séparés) FR/EN avec sous-titres (diapositives commentées, pas de présentateur humain), accès lecteur 365 jours. Vendre en ligne & marketing digital ' + chatPrice('cours-marketing') + ', Immobilier pro ' + chatPrice('cours-immobilier') + ', Investir REER/CELI/bourse ' + chatPrice('cours-investir') + ', Boutique en ligne/e-commerce ' + chatPrice('cours-vente-en-ligne') + ', TikTok ' + chatPrice('cours-tiktok') + ', Comptabilité ' + chatPrice('cours-comptabilite') + ', Paie au Québec ' + chatPrice('cours-paie') + ', bundle des 7 ' + chatPrice('bundle-cours-pro') + ' CAD (valeur 2 599,93 $). Aussi inclus dans l’abonnement Premium et le tout-en-un PRO. Information générale seulement, aucune garantie.\n') + paymentLine;
   }
   for (const [id, keywords] of CHAT_KEYWORDS) {
     if (has(...keywords)) {
       const p = PRODUCTS[id];
       const extra = id === 'formation' ? '\n' + formationLine
         : id === 'formation-usa'
-          ? (en ? '\n4 modules: narrated video lessons (commented slides, English voice-over) plus detailed written modules, 365-day access. General information only, not tax advice.'
-                : '\n4 modules : leçons vidéo narrées (diapositives commentées, voix off en anglais) + modules écrits détaillés, accès 365 jours. Information générale seulement.')
+          ? (en ? '\n4 modules of over 30 minutes each: narrated video lessons (commented slides, English voice-over) plus detailed written modules, 365-day access. General information only, not tax advice.'
+                : '\n4 modules de plus de 30 minutes chacun : leçons vidéo narrées (diapositives commentées, voix off en anglais) + modules écrits détaillés, accès 365 jours. Information générale seulement.')
         : (id === 'calculateur-reer-celi' || id === 'calculateur-hypotheque' || id === 'pack-calculateurs-finance')
           ? (en ? '\n30-day access, printable PDF report + optional email report. Projection/estimate only, not personalized financial advice, not a loan approval.'
                 : '\nAccès 30 jours, rapport imprimable en PDF + envoi par courriel en option. Projection/estimation seulement, pas un avis financier personnalisé ni une approbation de prêt.')
@@ -2676,17 +2837,20 @@ function chatReply(rawMessage, lang) {
           : (p.kind === 'ebook' || p.kind === 'ebook-usa' || p.kind === 'pack-ebooks' || p.kind === 'pack-ebooks-usa')
             ? (en ? '\nPremium eBook: read it online, no download needed (FR/EN toggle for Canada eBooks, English for USA eBooks), with optional EPUB + PDF downloads, by email after King confirms your Interac payment. General information only, no guarantee.'
                   : '\neBook premium : lecture en ligne sans télécharger (bascule FR/EN pour les eBooks Canada, anglais pour les USA), avec téléchargements optionnels EPUB + PDF, par courriel après confirmation de votre paiement Interac par King. Information générale seulement, aucune garantie.')
-          : (p.kind === 'cours-pro' || p.kind === 'pack-cours')
-            ? (en ? '\nOnline course (video lessons only): 4 narrated video modules (commented slides, FR and EN, subtitles — no human presenter), 365-day player access by email after payment is confirmed. General information only, no guarantee.'
-                  : '\nCours en ligne (leçons vidéo seulement) : 4 modules vidéo narrés (diapositives commentées, FR et EN, sous-titres — pas de présentateur humain), accès lecteur 365 jours par courriel après confirmation du paiement. Information générale seulement, aucune garantie.')
+          : id === 'bundle-cours-pro'
+            ? (en ? '\nAll 7 online courses (video lessons only, every module over 30 minutes): marketing/real estate/investing 4 modules each; online store/TikTok/bookkeeping/payroll 8 modules each, narrated FR/EN with subtitles (commented slides — no human presenter), 365-day player access by email after payment is confirmed. eBooks sold separately. General information only, no guarantee.'
+                  : '\nLes 7 cours en ligne (leçons vidéo seulement, chaque module de plus de 30 minutes) : marketing/immobilier/investir 4 modules chacun; boutique en ligne/TikTok/comptabilité/paie 8 modules chacun, narrés FR/EN avec sous-titres (diapositives commentées — pas de présentateur humain), accès lecteur 365 jours par courriel après confirmation du paiement. eBooks vendus séparément. Information générale seulement, aucune garantie.')
+          : (p.kind === 'cours-pro')
+            ? (en ? '\nOnline course (video lessons only): ' + COURS_PRO[id].modules.length + ' narrated video modules of over 30 minutes each' + ' (commented slides, FR and EN, subtitles — no human presenter), 365-day player access by email after payment is confirmed. General information only, no guarantee.'
+                  : '\nCours en ligne (leçons vidéo seulement) : ' + COURS_PRO[id].modules.length + ' modules vidéo narrés de plus de 30 minutes chacun' + ' (diapositives commentées, FR et EN, sous-titres — pas de présentateur humain), accès lecteur 365 jours par courriel après confirmation du paiement. Information générale seulement, aucune garantie.')
           : p.tier ? '\n' + aboLine : '';
       return (en ? p.nameEn : p.name) + ' — ' + chatPrice(id) + chatCurrencyNote(id, en) + extra + '\n' + paymentLine + '\n' + disclaimer;
     }
   }
   if (has('usa', 'u.s.', 'irs', 'w-2', '1099', 'llc', 'schedule c', 'schedule e')) {
     return (en
-      ? 'TEMPRO USA premium (USD, taxes included, English): 6 guides (bundle $299.99), USA Refund Calculator $49.99 (30 days, estimate only), 4 USA Excel templates (pack $149.99), USA letter templates IRS/Employer/Landlord-Tenant/State $34.99 each (4-set pack $89.99), USA Tax Training $179.99 (4 narrated video modules EN + written, 365 days), USA eBooks EPUB+PDF (Tax & Business $59.99, Make Money Online $49.99, bundle $89.99), USA subscriptions $29.99/$59.99/$99.99 per month (Premium includes USA eBooks), USA All-in-One $399.99 (includes USA eBooks). General information only, not tax advice, no refund/audit guarantee.\n'
-      : 'TEMPRO USA premium (USD, taxes incluses, en anglais) : 6 guides (bundle 299,99 $), calculateur USA 49,99 $ (30 jours, estimation seulement), 4 templates Excel USA (pack 149,99 $), lettres USA IRS/Employeur/Propriétaire-locataire/État 34,99 $ chaque (pack des 4 : 89,99 $), formation USA 179,99 $ (4 modules vidéo narrés EN + écrits, 365 jours), eBooks USA EPUB+PDF (Tax & Business 59,99 $, Make Money Online 49,99 $, bundle 89,99 $), abonnements USA 29,99 $/59,99 $/99,99 $ par mois (Premium inclut les eBooks USA), tout-en-un USA 399,99 $ (inclut les eBooks USA). Information générale seulement, pas un avis fiscal, aucune garantie.\n') + paymentLine;
+      ? 'TEMPRO USA premium (USD, taxes included, English): 6 guides (bundle $299.99), USA Refund Calculator $49.99 (30 days, estimate only), 4 USA Excel templates (pack $149.99), USA letter templates IRS/Employer/Landlord-Tenant/State $34.99 each (4-set pack $89.99), USA Tax Training $299.99 (4 narrated video modules EN of over 30 minutes each + written, 365 days), USA eBooks EPUB+PDF (Tax & Business $89.99, Make Money Online $79.99, Marketing That Sells $79.99, Real Estate Investing $89.99, all-4 bundle $219.99), USA subscriptions $29.99/$59.99/$119.99 per month (Premium includes the 4 USA eBooks), USA All-in-One $549.99 (includes the 4 USA eBooks). General information only, not tax advice, no refund/audit guarantee.\n'
+      : 'TEMPRO USA premium (USD, taxes incluses, en anglais) : 6 guides (bundle 299,99 $), calculateur USA 49,99 $ (30 jours, estimation seulement), 4 templates Excel USA (pack 149,99 $), lettres USA IRS/Employeur/Propriétaire-locataire/État 34,99 $ chaque (pack des 4 : 89,99 $), formation USA 299,99 $ (4 modules vidéo narrés EN de plus de 30 minutes chacun + écrits, 365 jours), eBooks USA EPUB+PDF (Tax & Business 89,99 $, Make Money Online 79,99 $, Marketing That Sells 79,99 $, Real Estate Investing 89,99 $, bundle des 4 : 219,99 $), abonnements USA 29,99 $/59,99 $/119,99 $ par mois (Premium inclut les 4 eBooks USA), tout-en-un USA 549,99 $ (inclut les 4 eBooks USA). Information générale seulement, pas un avis fiscal, aucune garantie.\n') + paymentLine;
   }
   if (has('excel', 'template', 'modele excel', 'spreadsheet')) {
     return (en
@@ -2947,7 +3111,7 @@ const server = http.createServer((req, res) => {
     if (rateLimited(req, res, 'access', 120, 15 * 60 * 1000)) return;
     return handleCoursUsaModule(req, res, url, Number(moduleUsaMatch[1]));
   }
-  const coursProMatch = /^\/cours-(marketing|immobilier|investir)$/.exec(pathname);
+  const coursProMatch = /^\/cours-(marketing|immobilier|investir|vente-en-ligne|tiktok|comptabilite|paie)$/.exec(pathname);
   if (coursProMatch) {
     if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
     if (rateLimited(req, res, 'access', 120, 15 * 60 * 1000)) return;
@@ -2970,7 +3134,7 @@ const server = http.createServer((req, res) => {
     if (rateLimited(req, res, 'video', 600, 15 * 60 * 1000)) return;
     return handleVideoUsa(req, res, url, Number(videoUsaMatch[1]));
   }
-  const videoCoursProMatch = /^\/video\/(marketing|immobilier|investir)-module-([1-4])-(fr|en)\.mp4$/.exec(pathname);
+  const videoCoursProMatch = /^\/video\/(marketing|immobilier|investir|vente-en-ligne|tiktok|comptabilite|paie)-module-([1-8])-(fr|en)\.mp4$/.exec(pathname);
   if (videoCoursProMatch) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { ok: false, error: 'Méthode non permise.' });
     if (rateLimited(req, res, 'video', 600, 15 * 60 * 1000)) return;

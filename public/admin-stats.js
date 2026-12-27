@@ -21,12 +21,12 @@ async function load() {
     const d = await r.json();
     if (!r.ok) { out.textContent = d.error || 'Accès refusé'; return; }
     out.innerHTML = '<div class="cards">' +
-      '<div class="card"><strong>' + esc(d.visits) + '</strong><br>visites (anonyme, sans IP)</div>' +
+      '<div class="card"><strong>' + esc(d.visits) + '</strong><br>visites</div>' +
       '<div class="card"><strong>' + esc(d.payments_count) + '</strong><br>paiements/commandes</div>' +
       '<div class="card"><strong>' + esc(d.subscriptions_count) + '</strong><br>abonnements</div>' +
       '<div class="card"><strong>' + esc((d.paid_total_cents / 100).toFixed(2)) + ' $</strong><br>payé/libéré/activé</div>' +
       '<div class="card">Base : <strong>' + esc(d.db) + '</strong>' + (d.persistent ? ' (permanente)' : ' (non permanente)') + '</div></div>' +
-      table('Abonnements', d.subscriptions || []) + table('Paiements / commandes', d.payments || []);
+      '<h2>IP dernières 24h ('+esc(d.ips_count_24h||0)+')</h2>'+((d.ips_24h||[]).length?'<table><tr><th>Date</th><th>IP</th><th>Page</th></tr>'+d.ips_24h.map(x=>'<tr><td>'+esc(fmtDate(x.created_at))+'</td><td>'+esc(x.ip)+'</td><td>'+esc(x.path)+'</td></tr>').join('')+'</table>':'<p>Aucune.</p>')+table('Abonnements', d.subscriptions || []) + table('Paiements / commandes', d.payments || []);
   } catch (e) { out.textContent = 'Erreur réseau'; }
 }
 document.getElementById('go').addEventListener('click', load);

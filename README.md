@@ -290,3 +290,95 @@ Essentiel/PRO : aucun cours. Santé attendue après rebuild vidéo :
 - Interac reste toujours affiché en premier et disponible. Le client garde sa référence et utilise le même courriel sur Stripe.
 - Livraison inchangée : King confirme le paiement (Interac OU Stripe) puis clique Release docs dans l'email de commande. `GET /health` → `stripe_configured`, `stripe_business_name`.
 - ⚠️ Sans `STRIPE_SECRET_KEY`, aucun bouton Stripe ne s'affiche (Interac seulement). Les paiements live exigent le compte Stripe vérifié (identité) par King.
+
+## Admin (King seulement) — visites, paiements, abonnements
+- Compteur de visites anonyme sur la page d'accueil : nombre seulement, **aucune IP conservée**.
+- Base admin : paiements/commandes et abonnements enregistrés (référence, courriel, items, montant, statut, expiration) — jamais de dossier, NAS, document ou IP.
+- Page : `/admin-stats.html` (mot de passe `ADMIN_PASSWORD`, env Railway seulement). API : `POST /api/admin/stats` {password}.
+- Persistance permanente : définir `DATABASE_URL` (Postgres/Neon, une base séparée par site) dans Railway. Sans ça : SQLite local (dev) / mémoire, remis à zéro au redéploiement.
+
+## Ajouts 2026-12-24 (4e vague) — boutique/TikTok/comptabilité/paie + USA marketing/immobilier
+
+Prix taxes incluses, Interac `ligne15000@outlook.com` en premier, Stripe en
+second si configuré, livraison seulement après le bouton **Release docs**,
+seulement les produits achetés, une seule devise par commande. Catalogue :
+**64 produits** (54 + 6 eBooks + 4 cours).
+
+### Nouveaux eBooks premium (10 chapitres, ~4 300–5 000 mots/langue, EPUB + PDF, lecture en ligne `/lire`)
+
+| id | Produit | Prix |
+|---|---|---|
+| `ebook-pro-vente-en-ligne` | Boutique en ligne : e-commerce rentable (FR/EN) — distinct de l’eBook marketing | 49,99 $ CAD |
+| `ebook-pro-tiktok` | TikTok : audience, live et revenus (FR/EN) | 49,99 $ CAD |
+| `ebook-pro-comptabilite` | Comptabilité d’entreprise sans chaos (FR/EN) | 59,99 $ CAD |
+| `ebook-pro-paie` | Paie au Québec sans erreurs (FR/EN) | 59,99 $ CAD |
+| `ebook-usa-marketing` | USA Marketing That Sells: U.S. Playbook (EN) | 49,99 $ US |
+| `ebook-usa-immobilier` | USA Real Estate Investing in the U.S. (EN) | 59,99 $ US |
+
+Sources : `../digital-pro-content/ebooks/content.py` (+ `build_ebooks.py`,
+manuscrits dans `manuscripts/`). Fichiers dans `content.enc` sous
+`ebooks/*.epub|pdf` : **40 fichiers eBook** au total (8 CAD FR/EN + 4 USA EN),
+aucun placeholder. Couverture, table des matières, checklists, exemples,
+avis « information générale seulement, aucune garantie ». Même auth que les
+autres eBooks : lecture en ligne FR/EN (USA = EN seulement) + téléchargements
+optionnels, Essentiel/PRO/non payé/falsifié = 403.
+
+### Nouveaux cours en ligne (vidéos seulement : 4 modules FR/EN, lecteur 365 jours)
+
+Vidéos narrées Piper (diapositives commentées, sous-titres brûlés + mov_text,
+aucun présentateur/avatar humain), dérivées des chapitres de l’eBook
+correspondant (`../digital-pro-content/videos/build_courses.py` +
+`content_courses.py`). Lecteur : `/cours-vente-en-ligne`, `/cours-tiktok`,
+`/cours-comptabilite`, `/cours-paie`; vidéos
+`/video/<vente-en-ligne|tiktok|comptabilite|paie>-module-1..4-<fr|en>.mp4`
+(Range 206, token du cours seulement, eBook vendu séparément).
+
+| id | Cours | Prix |
+|---|---|---|
+| `cours-vente-en-ligne` | Boutique en ligne : e-commerce rentable | 179,99 $ CAD |
+| `cours-tiktok` | TikTok : audience, live et revenus | 179,99 $ CAD |
+| `cours-comptabilite` | Comptabilité d’entreprise sans chaos | 199,99 $ CAD |
+| `cours-paie` | Paie au Québec sans erreurs | 199,99 $ CAD |
+
+### Bundles et inclusions mis à jour
+
+- `bundle-ebooks-pro` : les **8** eBooks CAD (valeur 439,92 $) — **299,99 $ CAD**.
+- `bundle-cours-pro` : les **7** cours CAD (valeur 1 319,93 $) — **799,99 $ CAD**.
+- `bundle-ebooks-usa` : les **4** eBooks USA (valeur 219,96 $) — **149,99 $ US**.
+- Abonnement **Premium** et `bundle-pro` incluent les 8 eBooks CAD + les
+  7 cours (droits séparés : un cours acheté seul = vidéos seulement).
+- **USA Premium** et `bundle-usa-pro` incluent les 4 eBooks USA.
+- Essentiel/PRO (et USA Essentiel/PRO) : aucun eBook, aucun cours PRO.
+- Santé attendue après rebuild vidéo : `videos_count:72`
+  (12 formation CA + 4 USA + 56 cours), `content_placeholder:false`.
+
+- ⚠️ **Nouveau `PRO_SECRET` (2026-12-24, 4e vague)** : `content.enc` ET
+  `videos.enc.part1..N` (split automatique en parties < 20 Mo) sont
+  re-chiffrés avec le nouveau `.pro-secret.local` (chmod 600, gitignoré,
+  jamais reporté). **Ordre de déploiement (parent)** : 1) remplacer
+  `PRO_SECRET` sur Railway par le contenu de `.pro-secret.local`;
+  2) déployer **dans le même déploiement** le code + `content.enc` +
+  **toutes** les parties `videos.enc.part1..N` (supprimer toute ancienne
+  partie surnuméraire du repo); 3) supprimer le secret local après
+  déploiement confirmé. Sinon vidéos/téléchargements/tokens casseront.
+  **Les anciens liens Release/membre/cours émis avant ce changement ne
+  fonctionneront plus.**
+
+### Corrections King 2026-12-24 (premium long — remplace les prix/specs ci-dessus)
+- **eBooks (tous)** : existants CAD/USA élargis à 10 chapitres, **14 590–16 685 mots, 64–65 pages PDF** par langue; nouveautés **16 chapitres, 23 118–26 041 mots, 101 pages PDF** par langue (intro longue, approfondissement, analyse chiffrée, atelier, erreurs fréquentes, FAQ, étude de cas guidée, seuils/signaux d'alarme, résumé, checklists, exemples, disclaimer information générale/aucune garantie). Lisibles en ligne `/lire` + EPUB/PDF.
+- **Prix eBooks** : CAD entreprise/immobilier/comptabilité/paie **89,99 $**, marketing/investir/vente-en-ligne/tiktok **79,99 $**, bundle 8 **399,99 $** (valeur 679,92 $). USA tax-business/real-estate **89,99 $ USD**, make-money/marketing **79,99 $ USD**, bundle 4 **219,99 $ USD** (valeur 339,96 $).
+- **Cours** : existants marketing/immobilier/investir **299,99 $** (4 modules), formation **349,99 $**; nouveaux vente-en-ligne/tiktok **399,99 $**, comptabilité/paie **449,99 $**, chacun **8 longs modules vidéo narrés FR/EN** (diapositives commentées, sous-titres intégrés + piste, aucun présentateur humain), bundle 7 cours **1 799,99 $** (valeur 2 599,93 $).
+- **Bundles/abos** : bundle-pro **999,99 $**, abo Premium **129,99 $/mois** (inclut 8 eBooks + 7 cours), abo USA Premium **119,99 $ USD/mois**, bundle-usa-pro **549,99 $ USD** (inclut 4 eBooks USA). Essentiel/PRO : toujours aucun eBook/cours.
+- **Cours longs 30 min/module — LIVRÉ (2026-12-24, vérifié ffprobe)** : les 4 nouveaux cours (boutique en ligne, TikTok, comptabilité, paie) = **8 modules FR + 8 modules EN chacun, 64 vidéos, toutes ≥ 1 808 s (30,1 min), max 2 066 s (34,4 min)**. Narration Piper (voix low FR/EN, diapositives TEMPRO commentées, sous-titres brûlés + piste mov_text, aucun présentateur humain) du texte complet des 2 chapitres eBook par module + atelier guidé, auto-test et récapitulatif (~3 600–3 975 mots parlés/module); pipeline `../digital-pro-content/videos/build_courses_30min.py` (reprenable : saute les sorties déjà ≥ 1 800 s), scripts/sous-titres dans `videos/scripts/` + `videos/subtitles/`. Encodage direct 854×480 bas débit (~44 kbps total, ~10,5 Mo/vidéo).
+- **Formation USA** `formation-usa` haussée à **299,99 $ USD** (alignée « cours/formations existants ≥ 299,99 »), site + panier + robot de clavardage mis à jour.
+- **Archives reconstruites (2026-12-24)** avec le `.pro-secret.local` existant (jamais reporté, à ne pas supprimer avant déploiement) : `content.enc` **8,0 Mo**, aucun placeholder, 40 fichiers eBook inclus; `videos.enc` **827,84 Mo chiffrés (104 vidéos 854×480)** découpé en **52 parties** `videos.enc.part1..52` (~15,92 Mo chacune, < 20 Mo). Santé locale vérifiée : `videos_count:104`, `videos_configured:true`, `content_placeholder:false`. ⚠️ Déploiement : remplacer `PRO_SECRET` sur Railway par le contenu de `.pro-secret.local` **dans le même déploiement** que le code + `content.enc` + **les 52 parties** (supprimer toute ancienne partie surnuméraire du repo); l'archive vidéo de ~828 Mo rend le push GitHub/Railway lourd — prévoir le temps/bande passante. Les anciens liens Release/membre émis avant ce secret ne fonctionnent plus.
+- **Test local E2E (2026-12-24, EmailJS + Stripe mockés)** : `../digital-pro-content/e2e-local.js` — **118/118 PASS** (santé, catalogue 64 produits et prix, panier = serveur, commandes CAD/USD, Interac en premier + Stripe second au nom TEMPRO, Release seulement dans le courriel du propriétaire, lecteur FR/EN/USA, téléchargements PDF/EPUB, pages de cours, vidéo Range 206 octets identiques au clair, Premium/Sign in inclut les nouveautés, Essentiel refusé, bundles 8 lecteurs + 7 cours, devise mixte rejetée, 403 sans token/falsifié/non payé/autre produit).
+
+### Règle King 2026-12-27 — TOUTES les vidéos ≥ 30 min + archive en chunks (local, PAS déployé)
+- **40 vidéos courtes régénérées** (marketing/immobilier/investir 4 modules FR/EN = 24, formation module-1..6 FR/EN = 12, usa-module-1..4 EN = 4), comptes de modules inchangés. Pipeline `../digital-pro-content/videos/build_existing_30min.py` (Piper low FR/EN, diapositives TEMPRO, sous-titres brûlés + mov_text, 854×480, aucun padding silence/boucle) : marketing/immobilier/investir = texte complet des 10 chapitres du manuscrit eBook répartis 2+2+3+3 (titres modules 3-4 mis à jour serveur/site/chat) + atelier/auto-test/récap + cliniques cas/chiffres/erreurs; formation FR = modules écrits HTML (chapitres+checklist+quiz) + leçon guidée `content.py`; formation EN = leçon guidée + approfondissements rédigés (exemples chiffrés, calendriers, cliniques); USA = chapitres du manuscrit USA Tax & Business + leçon guidée `content_usa.py` (+ approfondissements crédits module 2). Scripts/sous-titres régénérés dans `videos/scripts/` + `videos/subtitles/`.
+- **Durées ffprobe vérifiées (104/104 ≥ 1 800 s, 0 courte)** : nouvelles 40 = 1 954,5–2 700,6 s; ensemble 104 = min 1 808,0 s (vente-en-ligne-module-1-en), max 2 700,6 s (immobilier-module-4-fr), total ~59,3 h. Copies identiques `videos/` et `videos-480/`.
+- **eBooks audit ≥ 1 h** : 20 fichiers (8 CAD FR/EN + 4 USA), 64–101 pages PDF, 14 953–26 605 mots (manuscrits), soit 83–148 min à 180 mots/min.
+- **Archive reconstruite** avec le `.pro-secret.local` existant (jamais lu/reporté/uploadé; build seulement) : `~/workspace/deploy-archives/tempro-videos.enc` **1 153 536 582 octets**, sha256 `91385db4226149da979b4644dc427bb93ac79f12c32995717ce7506fa7966daa`; découpée en **65 chunks ≤ 18 000 000 octets** dans `~/workspace/deploy-archives/tempro-chunks/tempro-videos.enc.part01..65` + `SHA256SUMS.txt` (réassemblage vérifié = même sha256). Parties locales `videos.enc.part1..73` (~15,80 Mo) aussi reconstruites (cap serveur/build relevé 64→128 parties); `videos-header.json` régénéré par `scripts/build-videos.js`.
+- **Serveur `VIDEOS_ARCHIVE_URLS`** : URLs de chunks ≤ 20 Mo séparées par virgules, dans l'ordre; tailles découvertes une fois (HEAD Content-Length, repli probe Range 1 octet/Content-Range) et cachées; lectures Range recollées entre chunks. Priorité : `VIDEOS_ARCHIVE_URLS` > `VIDEOS_ARCHIVE_URL` (archive unique) > parties locales. Modes distants = `videos-header.json` commité requis. Voir `.env.example`.
+- **Test local (EmailJS + Stripe mockés, aucun paiement réel)** : `../digital-pro-content/e2e-chunks.js` — **72/72 PASS en chacun des 3 modes** (chunks distants locaux / URL unique / parties locales) : santé `videos_count:104`, catalogue 64 + prix, lecteur 200, vidéo sans token 403, Range autorisé 206 octets identiques au clair (dont recollage à la frontière de chunk 18 000 000), commande Interac premier + Stripe second au nom TEMPRO, Release seulement dans le courriel du propriétaire, Premium inclut cours/formation/eBooks, Essentiel refusé (lecteur + vidéo 403).
+- ⚠️ **Non déployé** : déployer = uploader les 65 chunks (ou l'archive unique), définir `VIDEOS_ARCHIVE_URLS` (65 URLs dans l'ordre part01→part65) + `PRO_SECRET` = contenu de `.pro-secret.local` (transfert interne seulement) dans le même déploiement que le code + `content.enc` + `videos-header.json`; ne pas uploader `.pro-secret.local` ni les parties locales si mode chunks. Anciens liens émis avant ce secret/archive : invalides si le secret change.

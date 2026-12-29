@@ -73,10 +73,10 @@ const I18N_EN = {
   navAria: 'Main navigation', navProducts: 'Products', navHow: 'How it works', navOrder: 'Order', navSignIn: 'Sign in',
   brandSub: 'Digital tax studio', heroEyebrow: 'Digital tax studio · Québec & federal',
   heroTitle: 'Your numbers.<br>Your refund.<br><span class="hero-accent">Your head start.</span>',
-  heroSub: 'A tax-tool studio by a preparer: <strong>calculator</strong>, <strong>Excel templates</strong>, <strong>FR/EN video training and online courses</strong>, <strong>premium EPUB + PDF eBooks</strong> and <strong>ready-to-send letters</strong>. CAD prices, <strong>taxes included</strong>, pay by Interac.',
+  heroSub: 'A tax-tool studio by a preparer: <strong>calculator</strong>, <strong>Excel templates</strong>, <strong>FR/EN video training and online courses</strong>, <strong>premium EPUB + PDF eBooks</strong> and <strong>ready-to-send letters</strong>. CAD prices, <strong>taxes included</strong>, pay by card via Stripe.',
   heroSee: 'Explore the tools →', heroHow: 'How it works',
   heroPoint1: '✓ Taxes included, no hidden fees',
-  heroPoint2: '✓ Pay by Interac e-Transfer',
+  heroPoint2: '✓ Pay by card via Stripe',
   heroPoint3: '✓ Delivered by email after payment is confirmed',
   dashTitle:'Calculator preview', dashRefund:'Estimated refund', dashCalc:'Federal + Québec calculator', dashExcel:'4 Excel templates ready', dashVideo:'6 FR / EN video lessons', dashLetters:'CRA · RQ · employer letters', catCalc:'Calculator', catVideo:'Video training', catLetters:'Letters', catSub:'Subscriptions', catEbooks:'eBooks', catCours:'Online courses', productsKicker:'The toolbox', productsTitle: 'Pick your tool',
   productsSub: 'One tool at a time, a manual monthly subscription, or the all-in-one. No guarantee of a refund or of not being audited.',
@@ -87,8 +87,8 @@ const I18N_EN = {
   howTitle: 'How it works',
   step1Title: 'Order',
   step1Text: 'Choose your products, enter your name and email. You get an order reference (e.g. TEMPRO-XXXXXX). Nothing is stored on this site.',
-  step2Title: 'Pay by Interac e-Transfer',
-  step2Text: 'Send the total (taxes included) by Interac e-Transfer to <strong>ligne15000@outlook.com</strong> — autodeposit, no security question. Put your reference and email in the transfer message. Subscriptions renew manually each month, with no automatic charge.',
+  step2Title: 'Pay by card via Stripe',
+  step2Text: 'After submitting your order, click the <strong>Stripe</strong> button and pay the total (taxes included) by card, using the same email and keeping your reference. Subscriptions renew manually each month, with no automatic renewal.',
   step3Title: 'Get your access',
   step3Text: 'After King confirms payment, your links arrive <strong>by email</strong>: downloads (14 days), calculator (30 days, bundle 1 year), training (365 days) or subscription member page (30 days). Check your spam folder.',
   orderTitle: 'Your order',
@@ -100,14 +100,15 @@ const I18N_EN = {
   emailLabel: 'Delivery email', emailPlaceholder: 'you@example.ca',
   emailHint: 'Your access and links will be sent to this address after payment is confirmed.',
   submitBtn: 'Confirm my order',
-  formHint: 'On confirming, you will get your order reference and Interac payment instructions. Nothing is paid on this site.',
+  formHint: 'On confirming, you will get your order reference and the Stripe payment button.',
+  stripeNote: '💳 Card payment via Stripe only: the Stripe button will appear after you submit your order (same email, keep your reference).',
   faqTitle: 'Frequently asked questions',
   faq1q: 'How will I receive my access?',
-  faq1a: 'By email, at the address in the form, after King confirms your Interac payment (Release docs button). Download links valid 14 days, calculator 30 days (1 year with the all-in-one), training 365 days, subscription member page 30 days.',
+  faq1a: 'By email, at the address in the form, after King confirms your Stripe payment (Release docs button). Download links valid 14 days, calculator 30 days (1 year with the all-in-one), training 365 days, subscription member page 30 days.',
   faq2q: 'How do I pay?',
-  faq2a: 'By Interac e-Transfer to <strong>ligne15000@outlook.com</strong>, autodeposit enabled. You must put your TEMPRO-XXXXXX reference and your email in the transfer message.',
+  faq2a: 'By card via <strong>Stripe</strong> only: after submitting your order, click the Stripe button shown, pay with the same email and keep your TEMPRO-XXXXXX reference.',
   faq3q: 'Do subscriptions renew automatically?',
-  faq3a: 'No. Each subscription month is a new manual Interac payment. No card charge, no automatic renewal: you only pay for the months you want.',
+  faq3a: 'No. Each subscription month is a new manual Stripe payment (a new order on this site). No automatic renewal: you only pay for the months you want.',
   faq4q: 'Is the training video or written?',
   faq4a: 'Both: 6 narrated video lessons (commented slides with voice-over, in French and English — no human presenter) + the detailed written modules. 365-day access.',
   faq5q: 'Does the calculator file my return?',
@@ -119,11 +120,11 @@ const I18N_EN = {
   footerTagline: '<strong>TEMPRO</strong> — Digital tax tools, Québec & federal.',
   footerContact: 'Orders and support: <a href="mailto:ligne15000@outlook.com">ligne15000@outlook.com</a>',
   footerDisclaimer: 'Important: general information only, not personalized tax, accounting or legal advice. The calculator gives an estimate and is not CRA-certified. No guarantee of a refund or of not being audited. Check current rules with the CRA and Revenu Québec, or consult a professional.',
-  footerMuted: 'No order is stored on this site. Interac payment, delivery by email after payment is confirmed.',
+  footerMuted: 'No order is stored on this site. Stripe payment, delivery by email after payment is confirmed.',
   promoBtnAria: 'See the offer', closeAria: 'Close',
   promoTitle: '📣 PRO All-in-One — $999.99',
   promoText: 'Calculator for <strong>1 year</strong> + 4 Excel templates + <strong>narrated FR/EN video and written</strong> training + <strong>7 online courses</strong> + <strong>8 PRO eBooks EPUB + PDF</strong> + 4 letter sets, for <strong>$999.99</strong> CAD taxes included.',
-  promoPoint1: '✓ Pay by Interac e-Transfer',
+  promoPoint1: '✓ Pay by card via Stripe',
   promoPoint2: '✓ Access by email after payment is confirmed',
   promoPoint3: '✓ Taxes included, no hidden fees',
   promoCta: 'See the all-in-one',
@@ -162,18 +163,18 @@ const I18N_EN = {
   'tag_pack-lettres': 'Letter pack', 't_pack-lettres': 'Letter Pack — All 4 Sets',
   'd_pack-lettres': 'CRA + Revenu Québec + employer + landlord/tenant: all the letter templates.',
   'tag_abo-essentiel': 'Subscription', 't_abo-essentiel': 'Essential Subscription',
-  'd_abo-essentiel': 'Calculator + letter templates, 30-day member page. Manual Interac payment each month, no automatic renewal.',
+  'd_abo-essentiel': 'Calculator + letter templates, 30-day member page. Manual Stripe payment each month, no automatic renewal.',
   'tag_abo-pro': 'Subscription', 't_abo-pro': 'PRO Subscription',
-  'd_abo-pro': 'Calculators (refund + RRSP/TFSA + mortgage) + letters + Excel templates, 30-day member page. Manual Interac payment each month, no automatic renewal.',
+  'd_abo-pro': 'Calculators (refund + RRSP/TFSA + mortgage) + letters + Excel templates, 30-day member page. Manual Stripe payment each month, no automatic renewal.',
   usaTitle: 'USA guides, calculator & Excel templates',
-  usaSub: 'Premium English PDF guides, a USD refund calculator, USA Excel templates, USA letter templates and USA video training. Prices in USD, taxes included, one currency per order. Pay the CAD equivalent by Interac, or write to us before paying if you cannot send Interac. General information only, not tax advice; no guarantee of a refund or of no IRS audit.',
+  usaSub: 'Premium English PDF guides, a USD refund calculator, USA Excel templates, USA letter templates and USA video training. Prices in USD, taxes included, one currency per order. Pay by card via Stripe. General information only, not tax advice; no guarantee of a refund or of no IRS audit.',
   't_bundle-usa-pro': 'USA All-in-One PRO',
   'd_bundle-usa-pro': 'USA calculator for 1 year + all 6 USA premium guides + all 4 USA Excel templates + all 4 USA letter sets + USA Tax Training (4 video modules EN + written, 365 days) + all 4 USA eBooks (EPUB + PDF). One payment, access by email after payment is confirmed.',
   'tag_abo-premium': 'Subscription', 't_abo-premium': 'Premium Subscription',
-  'd_abo-premium': 'Everything: calculator + letters + Excel + FR/EN video and written training + the 7 online courses (marketing, real estate, investing, online store, TikTok, bookkeeping, payroll) + all 8 PRO eBooks (EPUB + PDF), 30-day member page. Manual Interac payment each month.',
+  'd_abo-premium': 'Everything: calculator + letters + Excel + FR/EN video and written training + the 7 online courses (marketing, real estate, investing, online store, TikTok, bookkeeping, payroll) + all 8 PRO eBooks (EPUB + PDF), 30-day member page. Manual Stripe payment each month, no automatic renewal.',
   ebooksKicker: '📚 Premium eBooks — EPUB + PDF',
   ebooksTitle: 'PRO eBooks: business, online store, TikTok, bookkeeping, payroll, real estate, investing',
-  ebooksSub: 'Premium long books (60+ pages, 12,000+ words; new titles 16 chapters, 100+ pages) with checklists, workshops and examples: 📖 read online, no download needed (FR/EN toggle), plus optional EPUB + PDF downloads, by email after Interac payment is confirmed. Taxes included. General information only, no guarantee.',
+  ebooksSub: 'Premium long books (60+ pages, 12,000+ words; new titles 16 chapters, 100+ pages) with checklists, workshops and examples: 📖 read online, no download needed (FR/EN toggle), plus optional EPUB + PDF downloads, by email after Stripe payment is confirmed. Taxes included. General information only, no guarantee.',
   'tag_ebook-pro-entreprise': 'PRO eBook', 't_ebook-pro-entreprise': 'Business: Bookkeeping, Taxes & Sales Tax',
   'd_ebook-pro-entreprise': 'Business structure, clean books, GST/QST, deductible expenses, salary vs dividends and instalments. 10 chapters, 60+ pages, 12,000+ words, checklists and workshops, EPUB + PDF FR/EN.',
   'tag_ebook-pro-marketing': 'PRO eBook', 't_ebook-pro-marketing': 'Selling Online: Digital Marketing & Money',
@@ -222,7 +223,7 @@ const I18N_EN = {
   'tag_bundle-cours-pro': 'Course bundle', 't_bundle-cours-pro': 'PRO Course Bundle — All 7 Courses',
   'd_bundle-cours-pro': 'All 7 complete video courses: marketing, real estate, investing, online store, TikTok, bookkeeping and payroll (value $2,599.93), FR/EN videos, 365-day access. eBooks sold separately.',
   faq8q: 'How do eBooks and online courses work?',
-  faq8a: 'After King confirms your Interac payment, you receive a 📖 Read online link by email (no download needed, FR/EN toggle for Canada eBooks, English for USA) plus optional EPUB + PDF downloads, valid 14 days. Premium members also read online from their dashboard. each online course is a 365-day video player (narrated FR/EN modules with subtitles: every module over 30 minutes; 4 modules for marketing/real estate/investing, 8 modules for online store/TikTok/bookkeeping/payroll) with no eBook: eBooks are separate products. The Premium subscription includes the 8 PRO eBooks and the 7 courses during the paid month; USA Premium includes the 4 USA eBooks.',
+  faq8a: 'After King confirms your Stripe payment, you receive a 📖 Read online link by email (no download needed, FR/EN toggle for Canada eBooks, English for USA) plus optional EPUB + PDF downloads, valid 14 days. Premium members also read online from their dashboard. each online course is a 365-day video player (narrated FR/EN modules with subtitles: every module over 30 minutes; 4 modules for marketing/real estate/investing, 8 modules for online store/TikTok/bookkeeping/payroll) with no eBook: eBooks are separate products. The Premium subscription includes the 8 PRO eBooks and the 7 courses during the paid month; USA Premium includes the 4 USA eBooks.',
 };
 const STR = {
   fr: {
@@ -233,14 +234,12 @@ const STR = {
     sending: 'Envoi…', submit: 'Confirmer ma commande',
     netErr: 'Erreur réseau. Réessayez, ou écrivez à ligne15000@outlook.com.',
     thanks: 'Merci ! Commande ', emailed: 'Votre commande a été envoyée par courriel à ligne15000@outlook.com.',
-    notEmailed: 'Cliquez le bouton ci-dessous pour envoyer votre commande par courriel (message prérempli).',
-    mailBtn: '📧 Envoyer ma commande par courriel',
-    total: 'Total (taxes incluses) : ', interacTo: 'Virement Interac à : ',
-    interacMsg: 'Message du virement (obligatoire) : ',
-    autodeposit: 'Dépôt automatique activé — aucune question de sécurité.',
-    stripeTitle: 'Ou payez par carte via Stripe', stripeBtn: '💳 Payer sur Stripe',
+    notEmailed: 'Votre commande est enregistrée. Payez par carte via Stripe ci-dessous; en cas de problème, écrivez à ligne15000@outlook.com avec votre référence.',
+    total: 'Total (taxes incluses) : ',
+    stripeTitle: 'Payez par carte via Stripe', stripeBtn: '💳 Payer sur Stripe',
+    stripeUnavailable: 'Le bouton de paiement Stripe n’est pas disponible pour le moment. Écrivez à ligne15000@outlook.com avec votre référence de commande.',
     delivery: 'Après confirmation du paiement par King, vos liens d’accès/téléchargement arrivent par courriel. Aucune livraison automatique avant le paiement.',
-    chatGreeting: 'Bonjour ! Posez-moi vos questions sur les produits PRO, les prix, le paiement Interac ou la livraison. (Ne transmettez jamais votre NAS ici.)',
+    chatGreeting: 'Bonjour ! Posez-moi vos questions sur les produits PRO, les prix, le paiement Stripe ou la livraison. (Ne transmettez jamais votre NAS ici.)',
     chatError: 'Désolé, je n’ai pas pu répondre. Écrivez-nous à ligne15000@outlook.com.',
     mixedCurrency: 'Une seule devise par commande : séparez les produits CAD et USA (USD) en deux commandes.',
   },
@@ -252,14 +251,12 @@ const STR = {
     sending: 'Sending…', submit: 'Confirm my order',
     netErr: 'Network error. Try again, or write to ligne15000@outlook.com.',
     thanks: 'Thank you! Order ', emailed: 'Your order was emailed to ligne15000@outlook.com.',
-    notEmailed: 'Click the button below to send your order by email (prefilled message).',
-    mailBtn: '📧 Send my order by email',
-    total: 'Total (taxes included): ', interacTo: 'Interac e-Transfer to: ',
-    interacMsg: 'Transfer message (required): ',
-    autodeposit: 'Autodeposit enabled — no security question.',
-    stripeTitle: 'Or pay by card via Stripe', stripeBtn: '💳 Pay on Stripe',
+    notEmailed: 'Your order is recorded. Pay by card via Stripe below; if anything goes wrong, write to ligne15000@outlook.com with your reference.',
+    total: 'Total (taxes included): ',
+    stripeTitle: 'Pay by card via Stripe', stripeBtn: '💳 Pay on Stripe',
+    stripeUnavailable: 'The Stripe payment button is not available right now. Write to ligne15000@outlook.com with your order reference.',
     delivery: 'After King confirms payment, your access/download links arrive by email. No automatic delivery before payment.',
-    chatGreeting: 'Hello! Ask me about the PRO products, prices, Interac payment or delivery. (Never share your SIN here.)',
+    chatGreeting: 'Hello! Ask me about the PRO products, prices, Stripe payment or delivery. (Never share your SIN here.)',
     chatError: 'Sorry, I could not reply. Write to us at ligne15000@outlook.com.',
     mixedCurrency: 'One currency per order: please place CAD and USA (USD) products in separate orders.',
   },
@@ -383,12 +380,8 @@ $('#order-form').addEventListener('submit', async (ev) => {
       '<h3>✅ ' + esc(t('thanks') + data.reference) + '</h3>' +
       '<p>' + esc(data.emailed ? t('emailed') : t('notEmailed')) + '</p>' +
       '<p><strong>' + esc(t('total')) + esc(data.currency === 'USD' ? '$' + Number(data.total).toFixed(2) : (lang === 'en' ? '$' + Number(data.total).toFixed(2) : data.totalFormatted)) + ' ' + esc(data.currency || 'CAD') + '</strong></p>' +
-      (data.currency === 'USD' ? '<p>USD order (taxes included): send the CAD equivalent by Interac, or write to ligne15000@outlook.com before paying if you cannot send Interac.</p>' : '') +
-      '<p>' + esc(t('interacTo')) + '<strong>' + esc(data.payment.to) + '</strong><br>' +
-      esc(t('interacMsg')) + '<strong>' + esc(data.payment.message) + '</strong><br>' +
-      esc(t('autodeposit')) + '</p>' + stripeHtml +
-      '<p>' + esc(t('delivery')) + '</p>' +
-      '<p><a class="btn btn-gold" href="' + esc(data.mailto) + '">' + esc(t('mailBtn')) + '</a></p>';
+      (stripeHtml || '<p>' + esc(t('stripeUnavailable')) + '</p>') +
+      '<p>' + esc(t('delivery')) + '</p>';
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
     showErr(t('netErr'));
@@ -448,9 +441,3 @@ $('#chat-form').addEventListener('submit', async (ev) => {
 
 applyLang(lang);
 
-/* Stripe note: shown only when the server says Stripe is configured. */
-fetch('/health').then((r) => r.json()).then((h) => {
-  if (!h || !h.stripe_configured) return;
-  const el = document.querySelector('#stripe-note');
-  if (el) el.hidden = false;
-}).catch(() => {});

@@ -7,12 +7,12 @@
  * payment/subscription records (reference, email, items, amount, status).
  * POST /api/order validates, computes the total server-side, generates a
  * TEMPRO-XXXXXX reference, emails the order to the owner via EmailJS when
- * configured (failure never fails the order) and always returns Interac
- * e-Transfer instructions plus a prefilled mailto: fallback link.
+ * configured (failure never fails the order) and returns Stripe
+ * Checkout payment instructions (Stripe is the only payment method).
  *
  * Delivery is manual: the owner email ONLY carries a signed "Release docs"
- * link (HMAC, 30 days, no password). King clicks it after seeing the
- * Interac payment; the client then receives signed links (downloads 14 d,
+ * link (HMAC, 30 days, no password). King clicks it after confirming the
+ * Stripe payment; the client then receives signed links (downloads 14 d,
  * calculator 30 d / bundle 365 d, course 365 d, subscription member page
  * 30 d tier-scoped). Paid files live ONLY inside content.enc
  * (AES-256-GCM, key derived from env PRO_SECRET) built by
@@ -25,7 +25,7 @@
  * (no human presenter/avatar claimed); the 104 videos (854x480) live inside
  * videos.enc.part1..N (chunked AES-256-GCM, range-streamed decrypted in
  * memory; the parts are read as one concatenated archive),
- * subscriptions are manual monthly Interac (no auto-renewal), delivery
+ * subscriptions are manual monthly Stripe payments (no auto-renewal), delivery
  * happens after King confirms payment, no refund/audit guarantee, and the
  * calculator is an estimate only — not CRA-certified, not tax filing.
  * eBooks PRO (EPUB+PDF, CAD FR/EN + USA EN) and 7 online courses
@@ -53,10 +53,9 @@ const { Readable } = require('stream');
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const INTERAC_EMAIL = process.env.INTERAC_EMAIL || 'ligne15000@outlook.com';
 const OWNER_EMAIL = 'ligne15000@outlook.com'; // order + security-alert recipient
 
-// Stripe Checkout (optional card payment; Interac always stays available).
+// Stripe Checkout (card payment — the only payment method).
 // Keys come from the environment ONLY — never hard-code a key here.
 //   STRIPE_SECRET_KEY=sk_live_... (or rk_live_... / sk_test_... for tests)
 //   STRIPE_BUSINESS_NAME=TEMPRO   (optional; default TEMPRO)
@@ -64,8 +63,7 @@ const OWNER_EMAIL = 'ligne15000@outlook.com'; // order + security-alert recipien
 // (branding_settings[display_name] + statement_descriptor_suffix), so each
 // site shows its own business name, never King's personal name. Buttons
 // appear in the order result only when configured; delivery still happens
-// only after King confirms payment (Interac OR Stripe) and clicks
-// Release docs. A Stripe failure never fails the order (Interac remains).
+// only after King confirms the Stripe payment and clicks Release docs.
 const STRIPE_DEFAULT_BUSINESS_NAME = 'TEMPRO';
 function stripeBusinessName() {
   const name = String(process.env.STRIPE_BUSINESS_NAME || '').trim();
@@ -81,15 +79,15 @@ function stripePayment(order, reference) {
     url: null, // filled by createStripeCheckoutSession() in handleOrder
     businessName: stripeBusinessName(),
     instructions:
-      'Ou payez par carte via Stripe (bouton ci-dessous) — le paiement s’affiche sous le nom « ' +
+      'Payez par carte via Stripe (bouton ci-dessous) — le paiement s’affiche sous le nom « ' +
       stripeBusinessName() + ' ». Gardez votre référence ' + reference +
       ' et utilisez le même courriel (' + order.email + '). ' +
-      'Livraison après confirmation du paiement, comme pour Interac.',
+      'Livraison par courriel après confirmation du paiement.',
     instructionsEn:
-      'Or pay by card via Stripe (button below) — the payment shows under the name “' +
+      'Pay by card via Stripe (button below) — the payment shows under the name “' +
       stripeBusinessName() + '”. Keep your reference ' + reference +
       ' and use the same email (' + order.email + '). ' +
-      'Delivery after payment is confirmed, same as Interac.',
+      'Delivery by email after payment is confirmed.',
   };
 }
 function stripeCheckoutParams(response) {
@@ -312,7 +310,7 @@ const COURS_PRO = {
 };
 const COURS_PRO_IDS = Object.keys(COURS_PRO);
 const TIER_RANK = { essentiel: 1, pro: 2, premium: 3, 'usa-essentiel': 1, 'usa-pro': 2, 'usa-premium': 3 };
-// Subscription scope per tier (member page, 30 days, manual monthly Interac).
+// Subscription scope per tier (member page, 30 days, manual monthly Stripe payment).
 function tierScope(tier) {
   if (String(tier).startsWith('usa-')) {
     const scope = ['calc-usa', ...USA_GUIDE_IDS, ...LETTRES_USA_IDS];
@@ -466,7 +464,7 @@ function securityHeaders() {
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
     'Content-Security-Policy':
       "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
-      "font-src 'self'; connect-src 'self'; form-action 'self' mailto:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; worker-src 'none'",
+      "font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; worker-src 'none'",
     'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
     'Cross-Origin-Opener-Policy': 'same-origin',
     'Cross-Origin-Resource-Policy': 'same-origin',
@@ -1050,52 +1048,29 @@ function buildOrderResponse(order) {
   const usd = currency === 'USD';
   const fmt = (c) => formatMoneyCents(c, currency);
   const total = order.totalCents / 100;
-  const interacMessage = reference + ' — ' + order.email;
   const stripe = stripePayment(order, reference);
   const hasAbo = order.lines.some((l) => PRODUCTS[l.id].tier);
   const payNote = usd
-    ? 'Prices are in USD, taxes included. Payment is by Interac e-Transfer (Canada) to ' + INTERAC_EMAIL +
-      ': send the CAD equivalent of ' + fmt(order.totalCents) + ' USD and write the reference in the transfer message. ' +
-      'If you cannot send Interac from a Canadian account, write to ' + INTERAC_EMAIL + ' before paying.'
-    : 'Paiement : virement Interac de ' + fmt(order.totalCents) + ' à ' + INTERAC_EMAIL;
-  const mailLines = [
-    'Bonjour,', '', 'Je passe une commande sur TEMPRO.', '',
-    'Référence de commande : ' + reference,
-    'Nom : ' + order.name,
-    'Courriel de livraison : ' + order.email, '',
-    'Produits commandés :',
-    ...order.lines.map((l) => '- ' + l.name + ' x' + l.qty + ' — ' + fmt(Math.round(l.lineTotal * 100)) + ' ' + currency),
-    '', (usd ? 'Total (taxes included): ' : 'Total (taxes incluses) : ') + fmt(order.totalCents) + ' ' + currency, '',
-    payNote,
-    'Message du virement : ' + interacMessage,
-    ...(stripe.enabled ? ['Ou paiement par carte via Stripe (bouton affiché après la commande sur le site, nom affiché : ' + stripeBusinessName() + '), même courriel, référence ' + reference + '.'] : []), '',
-    'Merci de m’envoyer mes accès/liens par courriel après réception du paiement.',
-    ...(hasAbo ? ['Abonnement : je comprends que c’est un paiement Interac manuel chaque mois, sans renouvellement automatique.'] : []),
-  ];
-  const mailto = 'mailto:' + INTERAC_EMAIL +
-    '?subject=' + encodeURIComponent('Commande ' + reference + ' — TEMPRO') +
-    '&body=' + encodeURIComponent(mailLines.join('\n'));
+    ? 'Prices are in USD, taxes included. Pay by card via Stripe (button shown after you submit your order), using the same email and keeping reference ' + reference + '.'
+    : 'Paiement par carte via Stripe de ' + fmt(order.totalCents) + ' (bouton affiché après l’envoi de votre commande), avec le même courriel et la référence ' + reference + '.';
   const delivery = 'Livraison par courriel à ' + order.email +
-    ' après confirmation du paiement par King (bouton « Release docs ») : liens de téléchargement ' +
+    ' après confirmation du paiement Stripe par King (bouton « Release docs ») : liens de téléchargement ' +
     'et/ou d’accès envoyés par courriel. Aucune livraison automatique avant réception du paiement.';
   return {
     ok: true, emailed: false, reference, name: order.name, email: order.email,
     items: order.lines, total, totalFormatted: fmt(order.totalCents),
     currency, taxesIncluded: true,
     payment: {
-      method: 'Interac e-Transfer', to: INTERAC_EMAIL, amount: total,
-      amountFormatted: fmt(order.totalCents), autodeposit: true, message: interacMessage, stripe,
-      instructions: usd ? payNote
-        : 'Envoyez un virement Interac de ' + fmt(order.totalCents) + ' CAD à ' + INTERAC_EMAIL +
-          ' (dépôt automatique activé, aucune question de sécurité). Dans le message du virement, ' +
-          'indiquez obligatoirement : ' + interacMessage,
+      method: 'Stripe', amount: total,
+      amountFormatted: fmt(order.totalCents), stripe,
+      instructions: payNote,
+      ...(hasAbo ? { subscriptionNote: 'Abonnement : paiement Stripe manuel chaque mois, sans renouvellement automatique.' } : {}),
     },
-    delivery, mailto,
+    delivery,
     nextSteps: [
-      '1. Cliquez sur le bouton pour envoyer votre commande par courriel (ou écrivez à ' + INTERAC_EMAIL + ' avec la référence ' + reference + ').',
-      '2. ' + (usd ? payNote + ' Message: ' + interacMessage
-                   : 'Envoyez le virement Interac de ' + fmt(order.totalCents) + ' à ' + INTERAC_EMAIL + ' avec le message : ' + interacMessage),
-      '3. Après confirmation du paiement par King, vous recevrez vos liens d’accès/téléchargement par courriel.',
+      '1. Votre commande est enregistrée sous la référence ' + reference + '.',
+      '2. ' + payNote,
+      '3. Après confirmation du paiement Stripe par King, vous recevrez vos liens d’accès/téléchargement par courriel.',
     ],
   };
 }
@@ -1134,10 +1109,10 @@ async function sendOrderEmail(response) {
       tot: Math.round(response.total * 100), cur, exp: Date.now() + 30 * DAY,
     });
     const url = PUBLIC_BASE_URL + '/release?token=' + encodeURIComponent(token);
-    releaseLines = ['', 'RELEASE DOCS (après réception du paiement Interac ou Stripe seulement) :', url];
+    releaseLines = ['', 'RELEASE DOCS (après confirmation du paiement Stripe seulement) :', url];
     releaseSection = {
       title: '🚀 Release docs',
-      rows: [['', 'Quand le paiement (Interac ou Stripe) est reçu/confirmé, cliquez le bouton : le client recevra ses liens (téléchargements eBooks/Excel/lettres, calculateur, formation, cours en ligne, abonnement) par courriel automatiquement. Lien valide 30 jours, ne le partagez pas.']],
+      rows: [['', 'Quand le paiement Stripe est confirmé, cliquez le bouton : le client recevra ses liens (téléchargements eBooks/Excel/lettres, calculateur, formation, cours en ligne, abonnement) par courriel automatiquement. Lien valide 30 jours, ne le partagez pas.']],
       raw: '<div style="padding:16px 14px;"><a href="' + escapeHtml(url) + '" style="display:inline-block;background:#0a2342;color:#e8c766;' +
         'padding:15px 22px;border-radius:10px;text-decoration:none;font-weight:bold;font-size:16px;">✅ Paiement reçu — Release docs</a></div>',
     };
@@ -1148,17 +1123,16 @@ async function sendOrderEmail(response) {
     'Nom : ' + response.name,
     'Courriel de livraison : ' + response.email, '',
     'Produits commandés :', ...itemLines, '',
-    'Total : ' + response.totalFormatted + ' ' + cur + ' (taxes incluses' + (cur === 'USD' ? ' — recevoir l’équivalent CAD par Interac)' : ')'),
-    'Paiement : virement Interac de ' + response.totalFormatted + ' ' + cur + ' à ' + INTERAC_EMAIL + ' (dépôt automatique)',
-    'Message du virement : ' + response.payment.message, '',
+    'Total : ' + response.totalFormatted + ' ' + cur + ' (taxes incluses)',
+    'Paiement : Stripe (carte) — ' + response.totalFormatted + ' ' + cur + ' — référence ' + response.reference + ' — à confirmer dans Stripe avant Release docs', '',
     'Après réception du paiement : cliquez Release docs, le client reçoit ses liens par courriel.',
     ...releaseLines,
     'Répondez à ce courriel pour écrire directement au client.',
   ].join('\n');
   const htmlMessage = buildHtmlEmail(subject, [
     { title: '👤 Client', rows: [['Nom', response.name], ['Courriel de livraison', response.email], ['Référence de commande', response.reference]] },
-    { title: '🧾 Commande', rows: [...response.items.map((l) => [l.name + ' x' + l.qty, fmt(Math.round(l.lineTotal * 100)) + ' ' + cur]), ['Total', response.totalFormatted + ' ' + cur + ' taxes incluses' + (cur === 'USD' ? ' (équivalent CAD par Interac)' : ''), true]] },
-    { title: '💳 Paiement Interac', rows: [['Montant à recevoir', response.totalFormatted + ' ' + cur, true], ['Envoyé à', INTERAC_EMAIL + ' (dépôt automatique)'], ['Message du virement', response.payment.message]] },
+    { title: '🧾 Commande', rows: [...response.items.map((l) => [l.name + ' x' + l.qty, fmt(Math.round(l.lineTotal * 100)) + ' ' + cur]), ['Total', response.totalFormatted + ' ' + cur + ' taxes incluses', true]] },
+    { title: '💳 Paiement Stripe', rows: [['Montant', response.totalFormatted + ' ' + cur, true], ['Référence Stripe / commande', response.reference], ['À vérifier', 'Confirmez le paiement Stripe avant de cliquer Release docs']] },
     { title: '📧 Livraison', rows: [['Après paiement', 'Cliquez Release docs ci-dessous : le client reçoit ses liens par courriel automatiquement.']] },
     ...(releaseSection ? [releaseSection] : []),
   ]);
@@ -1178,8 +1152,7 @@ function handleOrder(req, res) {
       try {
         await sendOrderEmail(response);
         response.emailed = true;
-        response.nextSteps[0] = '1. Votre commande a été envoyée par courriel à ' + OWNER_EMAIL +
-          ' (référence ' + response.reference + '). Le lien courriel reste disponible en secours si besoin.';
+        response.nextSteps[0] = '1. Votre commande a été transmise (référence ' + response.reference + '). Payez ensuite par carte via Stripe ci-dessous.';
       } catch { response.emailed = false; }
     }
     return sendJson(res, 200, response);
@@ -1280,10 +1253,10 @@ function handleReleaseGet(req, res, url) {
   return sendSimplePage(res, simplePage('Release docs',
     '<h1>Release docs — ' + escapeHtml(payload.r) + '</h1>' +
     '<p><strong>Client :</strong> ' + escapeHtml(payload.n || '') + ' (' + escapeHtml(payload.e) + ')<br>' +
-    '<strong>Total commandé :</strong> ' + formatMoneyCents(payload.tot || 0, payload.cur || 'CAD') + ' ' + escapeHtml(payload.cur || 'CAD') + (' taxes incluses' + ((payload.cur || 'CAD') === 'USD' ? ' (équivalent CAD par Interac)' : '')) + '</p><ul>' + items + '</ul>' +
+    '<strong>Total commandé :</strong> ' + formatMoneyCents(payload.tot || 0, payload.cur || 'CAD') + ' ' + escapeHtml(payload.cur || 'CAD') + ' taxes incluses' + '</p><ul>' + items + '</ul>' +
     (already
       ? '<p class="ok">✅ Déjà libéré : le client a reçu ses liens par courriel.</p>'
-      : '<p class="warn">⚠️ Cliquez seulement si vous avez <strong>reçu le virement Interac</strong> de ' + formatMoneyCents(payload.tot || 0, payload.cur || 'CAD') + ' ' + escapeHtml(payload.cur || 'CAD') +
+      : '<p class="warn">⚠️ Cliquez seulement si le <strong>paiement Stripe est confirmé</strong> pour ' + formatMoneyCents(payload.tot || 0, payload.cur || 'CAD') + ' ' + escapeHtml(payload.cur || 'CAD') +
         ' avec la référence ' + escapeHtml(payload.r) + '. Le client recevra immédiatement ses liens par courriel.</p>' +
         '<form method="POST" action="/release/confirm"><input type="hidden" name="token" value="' +
         escapeHtml(url.searchParams.get('token')) + '"><button type="submit">✅ Paiement reçu — Release docs</button></form>')));
@@ -1389,7 +1362,7 @@ function buildClientLinks(payload) {
     links.push({
       label: '⭐ Sign in — Ouvrir mon dashboard membre (abonnement ' + ent.tier + ')',
       url: PUBLIC_BASE_URL + '/membre?token=' + encodeURIComponent(tok),
-      note: 'Accès membre valide 30 jours. Connexion : '+PUBLIC_BASE_URL+'/connexion avec votre courriel + code membre : '+tok+' — gardez ce code secret. Renouvellement manuel Interac chaque mois.',
+      note: 'Accès membre valide 30 jours. Connexion : '+PUBLIC_BASE_URL+'/connexion avec votre courriel + code membre : '+tok+' — gardez ce code secret. Renouvellement manuel par Stripe chaque mois (nouvelle commande sur le site, aucun renouvellement automatique).',
     });
   }
   return links;
@@ -1516,8 +1489,7 @@ function handleMember(req, res, url) {
     '<p>Bonjour ' + escapeHtml(payload.n || '') + ' (' + escapeHtml(payload.e) + ')<br>Commande ' + escapeHtml(payload.r) + '</p>' +
     '<p class="ok"><strong>Plan choisi : ' + escapeHtml(planName) + '</strong><br>⏳ Il reste <strong>' + daysLeft + ' jour(s)</strong> — accès valide jusqu\'au <strong>' + escapeHtml(exp) + '</strong> (30 jours).</p>' +
     '<h2>✅ Vos services inclus</h2><ul>' + rows.join('') + '</ul>' +
-    '<p class="warn">Renouvellement <strong>manuel</strong> : envoyez un nouveau virement Interac à ' + INTERAC_EMAIL +
-    ' chaque mois pour prolonger. Aucun renouvellement automatique, aucun prélèvement sur une carte.</p>' +
+    '<p class="warn">Renouvellement <strong>manuel</strong> : repassez une commande sur le site et payez par carte via Stripe chaque mois pour prolonger. Aucun renouvellement automatique.</p>' +
     '<p><a href="/deconnexion">Se déconnecter</a> · <a href="/">Retour au site</a></p>' +
     '<p class="muted">Information générale seulement. Le calculateur donne une estimation, pas une déclaration certifiée ARC. Aucune garantie de remboursement ni d\'absence d\'audit.</p>'));
 }
@@ -2768,8 +2740,8 @@ function chatPrice(id) {
 function chatCurrencyNote(id, en) {
   const p = PRODUCTS[id];
   if (productCurrency(p) === 'USD') {
-    return en ? ' USD, taxes included (English product; pay the CAD equivalent by Interac, or write before paying if you cannot send Interac).'
-              : ' USD, taxes incluses (produit en anglais; payer l’équivalent CAD par Interac, ou écrire avant de payer si vous ne pouvez pas envoyer d’Interac).';
+    return en ? ' USD, taxes included (English product; pay by card via Stripe).'
+              : ' USD, taxes incluses (produit en anglais; paiement par carte via Stripe).';
   }
   return en ? ' CAD, taxes included.' : ' CAD, taxes incluses.';
 }
@@ -2780,15 +2752,14 @@ function chatReply(rawMessage, lang) {
   const disclaimer = en
     ? 'Everything here is general information only, not personalized advice, with no guarantee of a refund or of not being audited. The calculator gives an estimate only and is not CRA-certified.'
     : 'Tout ici est de l\'information générale seulement, pas un conseil personnalisé, sans garantie de remboursement ni d\'absence d\'audit. Le calculateur donne une estimation seulement et n\'est pas certifié ARC.';
-  const paymentLineBase = en
-    ? 'Payment: Interac e-Transfer to ' + INTERAC_EMAIL + ' (autodeposit, no security question). In the transfer message, always write your order reference + your email (e.g. TEMPRO-XXXXXX — you@example.com). Delivery by email after King confirms payment (Release docs button) — no automatic delivery before payment.'
-    : 'Paiement : virement Interac à ' + INTERAC_EMAIL + ' (dépôt automatique, aucune question de sécurité). Dans le message du virement, indiquez toujours votre référence de commande + votre courriel (ex. TEMPRO-XXXXXX — vous@exemple.com). Livraison par courriel après confirmation du paiement par King (bouton Release docs) — aucune livraison automatique avant le paiement.';
-  const paymentLine = paymentLineBase + (stripeConfigured() ? (en ? ' Or pay by card via Stripe: the Stripe button appears after you submit your order on this site (same email, keep your reference).' : ' Ou payez par carte via Stripe : le bouton Stripe apparaît après l’envoi de votre commande sur ce site (même courriel, gardez votre référence).') : '');
+  const paymentLine = en
+    ? 'Payment: by card via Stripe only — the Stripe button appears after you submit your order on this site (same email, keep your TEMPRO-XXXXXX reference). Delivery by email after King confirms the Stripe payment (Release docs button) — no automatic delivery before payment.'
+    : 'Paiement : par carte via Stripe seulement — le bouton Stripe apparaît après l’envoi de votre commande sur ce site (même courriel, gardez votre référence TEMPRO-XXXXXX). Livraison par courriel après confirmation du paiement Stripe par King (bouton Release docs) — aucune livraison automatique avant le paiement.';
   const contactLine = en ? 'For anything else, write to ' + OWNER_EMAIL + '.'
     : 'Pour toute autre question, écrivez à ' + OWNER_EMAIL + '.';
   const aboLine = en
-    ? 'Subscriptions are manual: one Interac payment per month (Essential $29.99, PRO $59.99, Premium $129.99, taxes included), 30-day member access each time, no automatic renewal and no card charge. Premium includes the 8 PRO eBooks and the 7 online courses (marketing, real estate, investing, online store, TikTok, bookkeeping, payroll); USA Premium includes the 4 USA eBooks.'
-    : 'Les abonnements sont manuels : un virement Interac par mois (Essentiel 29,99 $, PRO 59,99 $, Premium 129,99 $, taxes incluses), accès membre de 30 jours chaque fois, aucun renouvellement automatique ni prélèvement sur une carte. Premium inclut les 8 eBooks PRO et les 7 cours en ligne (marketing, immobilier, investir, boutique en ligne, TikTok, comptabilité, paie); USA Premium inclut les 4 eBooks USA.';
+    ? 'Subscriptions are manual: one Stripe card payment per month (Essential $29.99, PRO $59.99, Premium $129.99, taxes included), 30-day member access each time, no automatic renewal. Premium includes the 8 PRO eBooks and the 7 online courses (marketing, real estate, investing, online store, TikTok, bookkeeping, payroll); USA Premium includes the 4 USA eBooks.'
+    : 'Les abonnements sont manuels : un paiement Stripe par mois (Essentiel 29,99 $, PRO 59,99 $, Premium 129,99 $, taxes incluses), accès membre de 30 jours chaque fois, aucun renouvellement automatique. Premium inclut les 8 eBooks PRO et les 7 cours en ligne (marketing, immobilier, investir, boutique en ligne, TikTok, comptabilité, paie); USA Premium inclut les 4 eBooks USA.';
   const formationLine = en
     ? 'The Complete Tax Training (' + chatPrice('formation') + ' CAD, taxes included) is 6 modules of over 30 minutes each: narrated video lessons (commented slides, in French and English) plus detailed written modules, 365-day access.'
     : 'La Formation impôts complète (' + chatPrice('formation') + ' CAD, taxes incluses) comprend 6 modules de plus de 30 minutes chacun : leçons vidéo narrées (diapositives commentées, en français et en anglais) + modules écrits détaillés, accès 365 jours.';
@@ -2807,8 +2778,8 @@ function chatReply(rawMessage, lang) {
     'ma situation', 'my situation', 'combien je vais recevoir', 'how much will i get',
     'how much will i receive', 'devrais-je', 'should i', 'mon cas', 'my case', 'fais mes impots', 'do my taxes', 'produire ma declaration')) {
     return disclaimer + ' ' + (en
-      ? 'I can only help with TEMPRO products, prices, Interac payment and delivery. '
-      : 'Je peux seulement aider avec les produits TEMPRO, les prix, le paiement Interac et la livraison. ') + contactLine;
+      ? 'I can only help with TEMPRO products, prices, Stripe payment and delivery. '
+      : 'Je peux seulement aider avec les produits TEMPRO, les prix, le paiement Stripe et la livraison. ') + contactLine;
   }
   if (has('abonnement', 'subscription', 'mensuel', 'monthly', 'renouvel', 'renew')) {
     return aboLine + '\n' + paymentLine;
@@ -2838,8 +2809,8 @@ function chatReply(rawMessage, lang) {
           ? (en ? '\n30-day access, printable PDF report (print to PDF) + optional email report. Estimate only, not CRA-certified.'
                 : '\nAccès 30 jours, rapport imprimable en PDF + envoi du rapport par courriel en option. Estimation seulement, pas certifié ARC.')
           : (p.kind === 'ebook' || p.kind === 'ebook-usa' || p.kind === 'pack-ebooks' || p.kind === 'pack-ebooks-usa')
-            ? (en ? '\nPremium eBook: read it online, no download needed (FR/EN toggle for Canada eBooks, English for USA eBooks), with optional EPUB + PDF downloads, by email after King confirms your Interac payment. General information only, no guarantee.'
-                  : '\neBook premium : lecture en ligne sans télécharger (bascule FR/EN pour les eBooks Canada, anglais pour les USA), avec téléchargements optionnels EPUB + PDF, par courriel après confirmation de votre paiement Interac par King. Information générale seulement, aucune garantie.')
+            ? (en ? '\nPremium eBook: read it online, no download needed (FR/EN toggle for Canada eBooks, English for USA eBooks), with optional EPUB + PDF downloads, by email after King confirms your Stripe payment. General information only, no guarantee.'
+                  : '\neBook premium : lecture en ligne sans télécharger (bascule FR/EN pour les eBooks Canada, anglais pour les USA), avec téléchargements optionnels EPUB + PDF, par courriel après confirmation de votre paiement Stripe par King. Information générale seulement, aucune garantie.')
           : id === 'bundle-cours-pro'
             ? (en ? '\nAll 7 online courses (video lessons only, every module over 30 minutes): marketing/real estate/investing 4 modules each; online store/TikTok/bookkeeping/payroll 8 modules each, narrated FR/EN with subtitles (commented slides — no human presenter), 365-day player access by email after payment is confirmed. eBooks sold separately. General information only, no guarantee.'
                   : '\nLes 7 cours en ligne (leçons vidéo seulement, chaque module de plus de 30 minutes) : marketing/immobilier/investir 4 modules chacun; boutique en ligne/TikTok/comptabilité/paie 8 modules chacun, narrés FR/EN avec sous-titres (diapositives commentées — pas de présentateur humain), accès lecteur 365 jours par courriel après confirmation du paiement. eBooks vendus séparément. Information générale seulement, aucune garantie.')
@@ -2882,23 +2853,23 @@ function chatReply(rawMessage, lang) {
   }
   if (has('stripe', 'interac', 'payer', 'paiement', 'virement', 'pay', 'payment', 'e-transfer', 'etransfer', 'carte de credit', 'credit card')) {
     return paymentLine + '\n' + (en
-      ? 'Place your order on this site first to get your TEMPRO-XXXXXX reference, then send the exact total shown.'
-      : 'Passez d\'abord votre commande sur ce site pour obtenir votre référence TEMPRO-XXXXXX, puis envoyez le total exact affiché.');
+      ? 'Place your order on this site first to get your TEMPRO-XXXXXX reference, then pay the exact total shown via the Stripe button.'
+      : 'Passez d\'abord votre commande sur ce site pour obtenir votre référence TEMPRO-XXXXXX, puis payez le total exact affiché via le bouton Stripe.');
   }
   if (has('livraison', 'delai', 'recevoir', 'quand', 'delivery', 'when', 'receive', 'instant', 'acces', 'access')) {
     return (en
-      ? 'Delivery is by email after King confirms your Interac payment (Release docs button): download links valid 14 days, calculator 30 days (bundle: 1 year), training 365 days, subscription member page 30 days. No automatic delivery before payment.\n'
-      : 'La livraison se fait par courriel après confirmation de votre paiement Interac par King (bouton Release docs) : liens de téléchargement valides 14 jours, calculateur 30 jours (bundle : 1 an), formation 365 jours, page membre d\'abonnement 30 jours. Aucune livraison automatique avant le paiement.\n') + paymentLine;
+      ? 'Delivery is by email after King confirms your Stripe payment (Release docs button): download links valid 14 days, calculator 30 days (bundle: 1 year), training 365 days, subscription member page 30 days. No automatic delivery before payment.\n'
+      : 'La livraison se fait par courriel après confirmation de votre paiement Stripe par King (bouton Release docs) : liens de téléchargement valides 14 jours, calculateur 30 jours (bundle : 1 an), formation 365 jours, page membre d\'abonnement 30 jours. Aucune livraison automatique avant le paiement.\n') + paymentLine;
   }
   if (has('commander', 'acheter', 'order', 'buy', 'comment ca marche', 'how it works', 'how do i')) {
     return en
-      ? 'To order: 1) choose your product(s) on this site and submit the order form to get your TEMPRO-XXXXXX reference; 2) send the Interac e-Transfer for the exact total to ' + INTERAC_EMAIL + ' (autodeposit) with your reference + email in the transfer message; 3) after King confirms payment, your access/download links arrive by email.'
-      : 'Pour commander : 1) choisissez votre ou vos produits sur ce site et envoyez le formulaire pour obtenir votre référence TEMPRO-XXXXXX; 2) envoyez le virement Interac du total exact à ' + INTERAC_EMAIL + ' (dépôt automatique) avec votre référence + votre courriel dans le message du virement; 3) après confirmation du paiement par King, vos liens d\'accès/téléchargement arrivent par courriel.';
+      ? 'To order: 1) choose your product(s) on this site and submit the order form to get your TEMPRO-XXXXXX reference; 2) pay by card via the Stripe button shown after your order (same email, keep your reference); 3) after King confirms the Stripe payment, your access/download links arrive by email.'
+      : 'Pour commander : 1) choisissez votre ou vos produits sur ce site et envoyez le formulaire pour obtenir votre référence TEMPRO-XXXXXX; 2) payez par carte via le bouton Stripe affiché après votre commande (même courriel, gardez votre référence); 3) après confirmation du paiement Stripe par King, vos liens d\'accès/téléchargement arrivent par courriel.';
   }
   if (has('taxe', 'tax', 'tps', 'tvq', 'gst', 'qst', 'incluse', 'included')) {
     return en
-      ? 'Yes — every TEMPRO price includes taxes: Canada products in CAD, USA products in USD, subscriptions included (manual monthly Interac, one currency per order).'
-      : 'Oui — tous les prix TEMPRO incluent les taxes : produits Canada en CAD, produits USA en USD, abonnements compris (Interac manuel mensuel, une devise par commande).';
+      ? 'Yes — every TEMPRO price includes taxes: Canada products in CAD, USA products in USD, subscriptions included (manual monthly Stripe payment, one currency per order).'
+      : 'Oui — tous les prix TEMPRO incluent les taxes : produits Canada en CAD, produits USA en USD, abonnements compris (paiement Stripe manuel mensuel, une devise par commande).';
   }
   if (has('contact', 'courriel', 'email', 'telephone', 'phone', 'joindre', 'reach')) {
     return en
@@ -2907,8 +2878,8 @@ function chatReply(rawMessage, lang) {
   }
   if (/^\s*(bonjour|salut|bonsoir|hello|hi|hey)\b/.test(t) || has('merci', 'thank')) {
     return en
-      ? 'Hello! I can help with TEMPRO: the calculator, Excel templates, training and online courses (narrated videos FR/EN), premium eBooks (EPUB + PDF), letter templates, subscriptions and the all-in-one bundle, plus Interac payment and delivery. What would you like to know?'
-      : 'Bonjour! Je peux vous aider avec TEMPRO : calculateur, templates Excel, formation et cours en ligne (vidéos narrées FR/EN), eBooks premium (EPUB + PDF), modèles de lettres, abonnements et bundle tout-en-un, plus le paiement Interac et la livraison. Que voulez-vous savoir?';
+      ? 'Hello! I can help with TEMPRO: the calculator, Excel templates, training and online courses (narrated videos FR/EN), premium eBooks (EPUB + PDF), letter templates, subscriptions and the all-in-one bundle, plus Stripe payment and delivery. What would you like to know?'
+      : 'Bonjour! Je peux vous aider avec TEMPRO : calculateur, templates Excel, formation et cours en ligne (vidéos narrées FR/EN), eBooks premium (EPUB + PDF), modèles de lettres, abonnements et bundle tout-en-un, plus le paiement Stripe et la livraison. Que voulez-vous savoir?';
   }
   if (has('impot', 'tax return', 'declaration', 'deduction', 'credit', 'revenu', 'income', 'arc', 'cra', 'revenu quebec')) {
     return (en
@@ -2916,8 +2887,8 @@ function chatReply(rawMessage, lang) {
       : 'TEMPRO vend des outils fiscaux numériques : calculateur de remboursement, templates Excel, formation complète (vidéos narrées FR/EN + modules écrits), modèles de lettres, abonnements mensuels et bundle tout-en-un — prix taxes incluses. Dites-moi ce qu\'il vous faut et je vous donnerai le produit et le prix correspondants. ') + disclaimer;
   }
   return en
-    ? 'Sorry, I can only answer questions about TEMPRO: products and prices (taxes included), the calculator, Excel templates, training, letters, subscriptions, the all-in-one bundle, Interac payment to ' + INTERAC_EMAIL + ', and delivery after payment confirmation. ' + contactLine
-    : 'Désolé, je peux seulement répondre aux questions sur TEMPRO : produits et prix (taxes incluses), calculateur, templates Excel, formation, lettres, abonnements, bundle tout-en-un, paiement Interac à ' + INTERAC_EMAIL + ' et livraison après confirmation du paiement. ' + contactLine;
+    ? 'Sorry, I can only answer questions about TEMPRO: products and prices (taxes included), the calculator, Excel templates, training, letters, subscriptions, the all-in-one bundle, Stripe payment, and delivery after payment confirmation. ' + contactLine
+    : 'Désolé, je peux seulement répondre aux questions sur TEMPRO : produits et prix (taxes incluses), calculateur, templates Excel, formation, lettres, abonnements, bundle tout-en-un, paiement Stripe et livraison après confirmation du paiement. ' + contactLine;
 }
 function handleChat(req, res) {
   return readJsonBody(req, res, (payload) => {
